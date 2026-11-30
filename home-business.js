@@ -23,6 +23,7 @@
     '.hb-row{display:flex;gap:10px;align-items:center;min-height:48px;border-top:1px solid var(--border,#2a2a2a);font-size:14px}.hb-row:first-child{border-top:0}' +
     '.hb-row time{font:12px "DM Mono",monospace;color:var(--gray,#8a8a8a);width:92px;flex:none}.hb-row .t{flex:1;min-width:0;overflow-wrap:anywhere}' +
     '.hb-chip{font:10px "DM Mono",monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--gold,#c9a84c);flex:none;max-width:84px;text-align:right}' +
+    '.hb-fold{margin-top:22px;border-top:1px solid var(--border,#2a2a2a)}.hb-fold>summary{list-style:none;cursor:pointer;min-height:48px;display:flex;align-items:center;gap:10px;font:11px "DM Mono",monospace;letter-spacing:.15em;text-transform:uppercase;color:var(--gray,#8a8a8a)}.hb-fold>summary::-webkit-details-marker{display:none}.hb-fold>summary::after{content:"+";margin-left:auto;font-size:16px}.hb-fold[open]>summary::after{content:"\\2212"}.hb-fold .hb-grid{padding-bottom:6px}.hb-inline{position:static}' +
     '.hb-empty{color:var(--gray,#8a8a8a);font-size:14px;padding:14px 0}.hb-err{color:#d27a7a;font-size:14px;padding:10px 0}.hb-err button{min-height:44px;margin-left:8px;background:none;border:1px solid var(--border,#2a2a2a);color:var(--white,#f0ece4);border-radius:10px;padding:0 14px;font:inherit}';
   var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
@@ -55,15 +56,12 @@
   function when(at) { var t = new Date(at); return isNaN(t) ? '' : t.toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }); }
   function render(o) {
     var s = o.stats || {};
-    window.__queue = s.needs || 0;
-    /* stat defined at load */
-    window.updateNeedsStat();
-    var rev = document.getElementById('statRev'); if (rev) rev.textContent = s.revenue_week == null ? DASH : fmt(s.revenue_week, 'usd');
-    var h = '<div class="hb"><div class="section-label">Businesses</div><div class="hb-grid">' + (o.businesses || []).map(card).join('') + '</div>';
     var up = (o.upcoming || []).slice().sort(function (a, b) { return new Date(a.at) - new Date(b.at); });
-    h += '<div class="section-label" style="margin-top:26px">Coming up ' + MID + ' 48h</div>';
+    var h = '<div class="hb"><div class="section-label">Coming up ' + MID + ' 48h</div>';
     if (up.length) h += '<div class="hb-tl">' + up.map(function (e) { return '<div class="hb-row"><time>' + esc(when(e.at)) + '</time><span class="t">' + esc(e.label) + '</span><span class="hb-chip">' + esc(SHORT[e.business] || '') + '</span></div>'; }).join('') + '</div>';
     else h += '<div class="hb-empty">Nothing scheduled in the next 48 hours.' + (o.next_scheduled ? ' Next: ' + esc(o.next_scheduled.label) + ' ' + MID + ' ' + esc(when(o.next_scheduled.at)) : '') + '</div>';
+    var biz = o.businesses || [], open = biz.reduce(function (n, b) { return n + (b.open > 0 ? b.open : 0); }, 0);
+    h += '<details class="hb-fold"><summary>Businesses' + (open ? '<i class="hb-badge hb-inline">' + esc(open) + '</i>' : '') + '</summary><div class="hb-grid">' + biz.map(card).join('') + '</div></details>';
     root.innerHTML = h + '</div>';
   }
   function load() {
@@ -71,14 +69,6 @@
       root.innerHTML = '<div class="hb-err">Couldn' + String.fromCharCode(8217) + 't load businesses: ' + esc(e.message) + '<button type="button" id="hbRetry">Retry</button></div>';
       var r = document.getElementById('hbRetry'); if (r) r.addEventListener('click', load);
     });
-  }
-  window.updateNeedsStat = function () { var el = document.getElementById('statFocus'); if (el) el.textContent = window.__queue == null ? DASH : window.__queue; };
-  window.updateNeedsStat();
-  var needsStat = document.getElementById('statFocus');
-  if (needsStat && needsStat.parentElement) {
-    var box = needsStat.parentElement; box.style.cursor = 'pointer'; box.setAttribute('role', 'link'); box.tabIndex = 0;
-    var go = function () { var n = document.getElementById('needsYou'); if ((window.__queue || 0) === 0 && (window.__oldNeeds || 0) > 0 && n) n.scrollIntoView({ behavior: 'smooth' }); else location.href = 'needs.html'; };
-    box.addEventListener('click', go); box.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
   }
   load();
 })();
