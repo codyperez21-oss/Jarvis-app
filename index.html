@@ -550,7 +550,6 @@ async function loadDashboard() {
     maybeShowMorningBrief(data.morningBrief, data.morningBriefDate);
     maybeShowWeeklyReview(data.weeklyReview, data.weeklyReviewDate);
 
-
     if (data.quote && data.quote.quote) {
       const toneLabels = { calm: 'A moment of calm', motivate: 'Today\'s push', focus: 'Stay the course' };
       document.getElementById('quoteTag').textContent = toneLabels[data.quote.tone] || 'A thought for today';
@@ -1220,11 +1219,20 @@ if (conversationHistory.length > 0) {
   conversationHistory.forEach(m => addChatMessage(m.role === 'user' ? 'user' : 'assistant', m.content));
 }
 
+/* Plain language only: drop fenced code blocks and lines that are raw JSON. If nothing is left, show the original. */
+function cleanReply(t) {
+  const raw = String(t == null ? '' : t);
+  const s = raw.replace(/```[\s\S]*?```/g, '')
+    .split('\n').filter(l => !/^\s*(\{.*\}|\[\s*[\{"].*\])\s*,?\s*$/.test(l)).join('\n')
+    .replace(/\n{3,}/g, '\n\n').trim();
+  return s || raw;
+}
+
 function addChatMessage(role, text, isReply) {
   const div = document.createElement('div');
   div.className = 'msg ' + role;
   if (isReply) div.dataset.reply = '1';   /* real agent reply: the only thing read aloud */
-  div.textContent = text;
+  div.textContent = role === 'assistant' ? cleanReply(text) : text;
   chatMessagesEl.appendChild(div);
   chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
 }
