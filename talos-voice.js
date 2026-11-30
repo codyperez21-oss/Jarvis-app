@@ -1,7 +1,8 @@
 /* Talos voice for the "Tell Talos" sheet: push-to-talk in, optional spoken replies out.
    Browser-only (Web Speech API). No keys, no network calls of its own: a spoken message is
-   typed into the chat box and sent through the existing handleChatSend(), so every server-side
-   safety gate applies exactly as it does for typed text. Hidden where speech is unsupported. */
+   typed into the chat box for you to review, and you press Send. Nothing is sent automatically,
+   so every server-side safety gate applies exactly as it does for typed text. Hidden where
+   speech is unsupported. */
 (function () {
   'use strict';
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
