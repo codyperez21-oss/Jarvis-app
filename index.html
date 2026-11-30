@@ -90,14 +90,10 @@
   .day-date { font-family:'Bebas Neue',sans-serif; font-size:clamp(40px,11vw,56px); letter-spacing:0.03em; color:var(--white); line-height:0.95; }
   .day-date span { color:var(--gold); }
 
-  .quote-block { margin:24px 20px 0; padding:18px 20px; background:var(--card); border-left:2px solid var(--gold-dim); border-radius:4px; }
-  .quote-tag { font-family:'DM Mono',monospace; font-size:11px; letter-spacing:0.2em; color:var(--gold-dim); text-transform:uppercase; margin-bottom:8px; }
-  .quote-text { font-size:15px; font-style:italic; line-height:1.5; color:var(--white); }
-  .quote-block { padding:22px 20px; background:linear-gradient(180deg,rgba(201,168,76,.10),rgba(201,168,76,.03)); border:1px solid rgba(201,168,76,.28); border-left:3px solid var(--gold); border-radius:12px; }
-  .quote-tag { color:var(--gold); }
+  .quote-block { margin:6px 0 26px; padding:22px 20px; background:linear-gradient(180deg,rgba(201,168,76,.10),rgba(201,168,76,.03)); border:1px solid rgba(201,168,76,.28); border-left:3px solid var(--gold); border-radius:12px; }
+  .quote-tag { font-family:'DM Mono',monospace; font-size:11px; letter-spacing:0.2em; color:var(--gold); text-transform:uppercase; margin-bottom:8px; }
   .quote-text { font-family:'DM Sans',sans-serif; font-size:21px; font-weight:500; line-height:1.35; letter-spacing:-0.005em; color:var(--white); }
   .quote-attr { font-size:12px; color:var(--gold-dim); margin-top:10px; }
-  .quote-attr-old { font-family:'DM Mono',monospace; font-size:11px; color:var(--gray); margin-top:8px; }
 
   main { padding:0 20px; max-width:640px; margin:0 auto; }
 
@@ -228,8 +224,6 @@
   /* B6: calm empty Today */
   .timeline-empty { background:var(--card); border-radius:14px; padding:18px 18px; font-family:'DM Mono',monospace; font-size:12.5px; color:var(--gray); line-height:1.6; }
   .timeline-empty b { color:var(--white); font-weight:500; }
-  /* B4: quote lives at the bottom now */
-  .quote-block { margin:6px 0 26px; }
   /* B5: Tell Talos bottom sheet */
   .sheet-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:9100; }
   .sheet-overlay.open { display:block; }
@@ -556,7 +550,6 @@ async function loadDashboard() {
     maybeShowMorningBrief(data.morningBrief, data.morningBriefDate);
     maybeShowWeeklyReview(data.weeklyReview, data.weeklyReviewDate);
 
-    /* First Up stat replaced by week revenue (home-business.js) */
 
     if (data.quote && data.quote.quote) {
       const toneLabels = { calm: 'A moment of calm', motivate: 'Today\'s push', focus: 'Stay the course' };
@@ -1159,7 +1152,6 @@ function updateNeedsYou() {
   const total = c.focus + c.confirmations + c.pipeline;
   document.getElementById('needsYou').style.display = (total > 0 || window.nyError) ? 'block' : 'none';
   { const fl = document.getElementById('fuLabel'); if (fl) fl.textContent = 'Client follow-ups' + (total > 0 ? ' · ' + total : ''); }
-  window.__oldNeeds = total;
 }
 // Strip stray emoji glyphs that legacy strings still produce (no-emoji rule)
 (function () {
@@ -1228,9 +1220,10 @@ if (conversationHistory.length > 0) {
   conversationHistory.forEach(m => addChatMessage(m.role === 'user' ? 'user' : 'assistant', m.content));
 }
 
-function addChatMessage(role, text) {
+function addChatMessage(role, text, isReply) {
   const div = document.createElement('div');
   div.className = 'msg ' + role;
+  if (isReply) div.dataset.reply = '1';   /* real agent reply: the only thing read aloud */
   div.textContent = text;
   chatMessagesEl.appendChild(div);
   chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
@@ -1291,7 +1284,7 @@ async function handleChatSend() {
       addChatMessage('assistant', "Talos didn't send a reply. That action may not have happened. Check before you retry so nothing gets entered twice.");
     }
     if (data.reply) {
-      addChatMessage('assistant', data.reply);
+      addChatMessage('assistant', data.reply, true);
       conversationHistory.push({ role: 'assistant', content: data.reply });
       saveConversationHistory();
     }

@@ -53,7 +53,7 @@
     /* speak only messages added after load (history restore happens before this script runs) */
     new MutationObserver(function (ms) {
       ms.forEach(function (m) { m.addedNodes.forEach(function (n) {
-        if (n.nodeType === 1 && n.classList.contains('msg') && n.classList.contains('assistant')) say(n.textContent);
+        if (n.nodeType === 1 && n.dataset && n.dataset.reply === '1') say(n.textContent);
       }); });
     }).observe(msgs, { childList: true });
   }
@@ -71,7 +71,8 @@
 
   function start() {
     if (synth) synth.cancel();            /* never listen to our own voice */
-    unlockSynth();
+    if (speakOn) unlockSynth();
+    if (rec) { rec.onresult = rec.onerror = rec.onend = null; }   /* a late event from the old recognizer must not touch the UI */
     rec = new SR(); rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
     finalText = ''; cancelled = false; base = input.value ? input.value.trim() + ' ' : '';
     rec.onresult = function (e) {
@@ -90,7 +91,8 @@
     rec.onend = function () {
       setUi(false);
       var said = (finalText || '').trim();
-      if (!cancelled && said) { input.value = base + said; input.dispatchEvent(new Event('input')); if (typeof handleChatSend === 'function') handleChatSend(); }
+      /* never auto-send: the agent can write and delete data, so a misheard phrase must be reviewable. Cody taps Send or presses Enter. */
+      if (!cancelled && said) { input.value = base + said; input.dispatchEvent(new Event('input')); input.focus(); }
       else if (cancelled) { input.value = base.trim(); input.dispatchEvent(new Event('input')); }
     };
     try { rec.start(); setUi(true); } catch (e) { setUi(false); }

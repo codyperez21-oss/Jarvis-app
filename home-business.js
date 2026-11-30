@@ -55,7 +55,6 @@
   }
   function when(at) { var t = new Date(at); return isNaN(t) ? '' : t.toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }); }
   function render(o) {
-    var s = o.stats || {};
     var up = (o.upcoming || []).slice().sort(function (a, b) { return new Date(a.at) - new Date(b.at); });
     var h = '<div class="hb"><div class="section-label">Coming up ' + MID + ' 48h</div>';
     if (up.length) h += '<div class="hb-tl">' + up.map(function (e) { return '<div class="hb-row"><time>' + esc(when(e.at)) + '</time><span class="t">' + esc(e.label) + '</span><span class="hb-chip">' + esc(SHORT[e.business] || '') + '</span></div>'; }).join('') + '</div>';
