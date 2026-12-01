@@ -233,7 +233,7 @@ load();setInterval(load,10*60*1000);
 
 /* Lively keeps the page loaded for days: reload when the deployed file changes (ETag / Last-Modified) */
 (function(){if(location.protocol==='file:')return;var seen=null;
-  function chk(){fetch(location.pathname,{method:'HEAD',cache:'no-store'}).then(function(r){var v=r.headers.get('etag')||r.headers.get('last-modified');if(!v)return;if(seen&&v!==seen)location.reload();seen=v;}).catch(function(){});}
+  function chk(){if(hidden)return;fetch(location.pathname,{method:'HEAD',cache:'no-store'}).then(function(r){var v=r.headers.get('etag')||r.headers.get('last-modified');if(!v)return;if(seen&&v!==seen)location.reload();seen=v;}).catch(function(){});}
   chk();setInterval(chk,30*60*1000);})();
 /* ---------- orb: volumetric plasma (self-lit) -> HDR bloom chain -> filmic composite; states: idle, listening, thinking, speaking, error ---------- */
 function geom(){var narrow=W<=980;return {narrow:narrow,ox:W/2,oy:narrow?270:H*.5,R0:Math.min(narrow?W*.4:W*.22,H*.32)*.72*(W>=1600?1.25:1)};}
@@ -245,7 +245,7 @@ function meterTick(t){var target=0;
     if(an){an.getByteTimeDomainData(abuf);var sum=0;for(var i=0;i<abuf.length;i++){var v=(abuf[i]-128)/128;sum+=v*v;}target=Math.min(1,Math.sqrt(sum/abuf.length)*4);}
     else target=.3+.25*Math.sin(t/140);}                                                 /* no mic access: gentle procedural pulse */
   lvl+=(target-lvl)*.25;}
-var cv=$('cloud'),SPAN=1.8,QUAL=Math.min(window.devicePixelRatio||1,2),late=0,gl=null,T=0,C=0,E=0,last=0,mx=0,my=0,tmx=0,tmy=0,R0=200,BOX=360,SCL=1,HDR=false,TG=null,PRG={};
+var RM=matchMedia('(prefers-reduced-motion:reduce)').matches,cv=$('cloud'),SPAN=1.8,QUAL=Math.min(window.devicePixelRatio||1,2),late=0,gl=null,T=0,C=0,E=0,last=0,mx=0,my=0,tmx=0,tmy=0,R0=200,BOX=360,SCL=1,HDR=false,TG=null,PRG={};
 var VS='attribute vec2 a;varying vec2 vP;void main(){vP=a;gl_Position=vec4(a,0.,1.);}';
 var NOISE=[
 'float hash(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}',
@@ -382,7 +382,7 @@ function blur(src,tmp,dst,thr){
 function frame(t){
   requestAnimationFrame(frame);
   if(hidden||!gl)return;
-  meterTick(t);var gap=STATE==='idle'?1000/36:1000/50;if(t-last<gap)return;var dt=Math.min((t-last)/1000,.1);
+  meterTick(t);var gap=RM?1000/8:STATE==='idle'?1000/36:1000/50;if(t-last<gap)return;var dt=Math.min((t-last)/1000,.1);
   /* adaptive resolution: start at native pixels, step down if the GPU can't keep pace */
   if(last&&t-last>gap*1.7){if(++late>25&&QUAL>.8){QUAL=Math.max(.8,QUAL-.25);late=0;size();if(!gl)return;}}else late=Math.max(0,late-1);
   last=t;
@@ -400,7 +400,7 @@ function frame(t){
 requestAnimationFrame(frame);
 var lvPaused=false;
 function setHidden(){var was=hidden;hidden=document.hidden||lvPaused;if(was&&!hidden)load();}
-document.addEventListener('visibilitychange',setHidden);
+document.addEventListener('visibilitychange',setHidden);setHidden();
 /* Lively calls this when it pauses/resumes the wallpaper (another app fullscreen, display off) */
 window.livelyWallpaperPlaybackChanged=function(d){try{lvPaused=!!(typeof d==='string'?JSON.parse(d):d).IsPaused;}catch(e){}setHidden();};
 /* hide the cursor after 3s without movement; any move brings it back */
@@ -412,7 +412,7 @@ var wv=$('wave'),wx=wv.getContext('2d'),ww=0,wh=0;
 function wsize(){var d=Math.min(devicePixelRatio||1,1.75);ww=wv.clientWidth;wh=wv.clientHeight;wv.width=ww*d;wv.height=wh*d;wx.setTransform(d,0,0,d,0,0);}
 wsize();addEventListener('resize',wsize);
 var wlast=0;
-function wave(t){requestAnimationFrame(wave);if(hidden||t-wlast<1000/24)return;wlast=t;
+function wave(t){requestAnimationFrame(wave);if(hidden||t-wlast<(RM?1000/6:1000/24))return;wlast=t;
   wx.clearRect(0,0,ww,wh);var n=Math.floor(ww/6),amp=STATE==='speaking'?.35+.65*bumpV(t):STATE==='thinking'?.45:STATE==='listening'?.12+.88*lvl:.12;
   for(var i=0;i<n;i++){var e=Math.abs(Math.sin(i*.55+t/180))*Math.abs(Math.sin(i*.17+t/420)),h=2+e*amp*(wh-4);
     wx.fillStyle=i%7===0?'rgba(230,200,117,.95)':'rgba(150,135,230,.7)';wx.fillRect(i*6,(wh-h)/2,3,h);}}
@@ -439,7 +439,7 @@ addEventListener('resize',layout);layout();
 function openBar(){cmd.hidden=false;layout();wsize();}
 function closeBar(){stopListen(true);cmd.hidden=true;}
 function haveKey(){return window.TalosChat&&TalosChat.hasKey();}
-function signedOut(){openBar();setNote('Sign in to talk to Talos. '+loginLink('Sign in'));ask.disabled=true;sendB.disabled=true;}
+function signedOut(){openBar();micB.hidden=true;setNote('Sign in to talk to Talos. '+loginLink('Sign in'));ask.disabled=true;sendB.disabled=true;}
 function voiceMsg(){setNote('Voice needs the Talos window. <a href="desktop.html?mode=talk" target="_blank" rel="noopener">Open it.</a> You can still type here.');}
 
 /* mic level (optional): RMS from getUserMedia; without it the orb uses a procedural pulse */
