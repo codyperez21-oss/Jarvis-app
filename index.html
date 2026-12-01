@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <script src="talos-auth.js"></script>
+<script src="talos-chat.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
 <meta name="theme-color" content="#0a0a0a">
 <link rel="manifest" href="manifest.json?v=3">
@@ -1186,32 +1187,17 @@ async function loadPipelineNeeds() {
 
 loadConfirmations();
 loadDashboard();
+if (/[?&]chat=1\b/.test(location.search)) openChat();   // "Open full chat" link from the desktop command bar
 loadPipelineNeeds();
 
 // --- Embedded chat ---
-const CHAT_URL = "https://affable-chachalaca.pikapod.net/webhook/jarvis-agent-step";
 const chatMessagesEl = document.getElementById('chatMessages');
 const chatInputEl = document.getElementById('chatInput');
 chatInputEl.addEventListener('focus', () => document.getElementById('chatSheet').classList.add('typing'));
 chatInputEl.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== chatInputEl) document.getElementById('chatSheet').classList.remove('typing'); }, 300));
 if (window.visualViewport) { const syncVV = () => { const v = window.visualViewport, r = document.documentElement; const off = Math.max(0, Math.round(window.innerHeight - v.height - v.offsetTop)); r.style.setProperty('--vvh', Math.round(v.height) + 'px'); r.style.setProperty('--vvb', off + 'px'); r.classList.toggle('kb-open', off > 40 || v.height < window.innerHeight - 120); }; window.visualViewport.addEventListener('resize', syncVV); window.visualViewport.addEventListener('scroll', syncVV); syncVV(); }
 const chatSendEl = document.getElementById('chatSend');
-let conversationHistory = [];
-try {
-  const saved = localStorage.getItem('jarvisConversationHistory');
-  if (saved) conversationHistory = JSON.parse(saved);
-  const lastAct = Number(localStorage.getItem('jarvisConversationLastActivity') || 0);
-  if (lastAct && Date.now() - lastAct > 6 * 3600 * 1000) { conversationHistory = []; localStorage.removeItem('jarvisConversationHistory'); }
-} catch (e) { conversationHistory = []; }
-
-function saveConversationHistory() {
-  try {
-    // Cap history length to avoid unbounded growth — keep the most recent 40 turns
-    if (conversationHistory.length > 40) conversationHistory = conversationHistory.slice(-40);
-    localStorage.setItem('jarvisConversationHistory', JSON.stringify(conversationHistory));
-    localStorage.setItem('jarvisConversationLastActivity', String(Date.now()));
-  } catch (e) {}
-}
+let conversationHistory = TalosChat.history();
 
 // Restore any prior conversation into the visible chat window on load
 if (conversationHistory.length > 0) {
@@ -1219,14 +1205,8 @@ if (conversationHistory.length > 0) {
   conversationHistory.forEach(m => addChatMessage(m.role === 'user' ? 'user' : 'assistant', m.content));
 }
 
-/* Plain language only: drop fenced code blocks and lines that are raw JSON. If nothing is left, show the original. */
-function cleanReply(t) {
-  const raw = String(t == null ? '' : t);
-  const s = raw.replace(/```[\s\S]*?```/g, '')
-    .split('\n').filter(l => !/^\s*(\{.*\}|\[\s*[\{"].*\])\s*,?\s*$/.test(l)).join('\n')
-    .replace(/\n{3,}/g, '\n\n').trim();
-  return s || raw;
-}
+/* Plain language only (shared with the desktop command bar). */
+function cleanReply(t) { return TalosChat.cleanReply(t); }
 
 function addChatMessage(role, text, isReply) {
   const div = document.createElement('div');
@@ -1267,45 +1247,17 @@ async function handleChatSend() {
   addChatMessage('user', text);
   showChatTyping();
 
-  if (conversationHistory.length && conversationHistory[conversationHistory.length - 1].role === 'user') conversationHistory.push({ role: 'assistant', content: '(No reply was received for my previous message.)' });
-  conversationHistory.push({ role: 'user', content: text });
-  saveConversationHistory();
-
-  const ctl = new AbortController();
-  const killTimer = setTimeout(() => ctl.abort(), 150000);
-  try {
-    // Send only the recent turns (older ones slow every step and add nothing); must start on a user message
-    const recent = conversationHistory.slice(-16);
-    while (recent.length && recent[0].role !== 'user') recent.shift();
-    const response = await fetch(CHAT_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Api-Key": API_KEY },
-      body: JSON.stringify({ messages: recent }),
-      signal: ctl.signal
-    });
-    clearTimeout(killTimer);
-    const rawBody = await response.text();
-    let data = {};
-    try { data = rawBody ? JSON.parse(rawBody) : {}; } catch (e) { data = {}; }
-    hideChatTyping();
-    if (!data.reply) {
-      addChatMessage('assistant', "Talos didn't send a reply. That action may not have happened. Check before you retry so nothing gets entered twice.");
-    }
-    if (data.reply) {
-      addChatMessage('assistant', data.reply, true);
-      conversationHistory.push({ role: 'assistant', content: data.reply });
-      saveConversationHistory();
-    }
-
+  const res = await TalosChat.send(text);
+  conversationHistory = TalosChat.history();
+  hideChatTyping();
+  if (res.reply) {
+    addChatMessage('assistant', res.reply, true);
+    const data = res.data || {};
     // Anything that changed real data should refresh the dashboard
     const changedData = data.clinic || data.client || data.session || data.touchpoint || data.deleted || data.removed || data.note;
     if (changedData) setTimeout(loadDashboard, 500);
-  } catch (err) {
-    clearTimeout(killTimer);
-    hideChatTyping();
-    addChatMessage('assistant', err.name === 'AbortError'
-      ? "Talos took more than 2.5 minutes and I stopped waiting. It may still have finished. Check before you retry so nothing gets entered twice."
-      : "Couldn't reach Talos: " + err.message);
+  } else {
+    addChatMessage('assistant', res.message);
   }
 
   chatSendEl.disabled = false;
@@ -1326,7 +1278,7 @@ chatInputEl.addEventListener('input', () => {
 
 document.getElementById('newConvoBtn').addEventListener('click', () => {
   conversationHistory = [];
-  try { localStorage.removeItem('jarvisConversationHistory'); } catch (e) {}
+  TalosChat.reset();
   chatMessagesEl.innerHTML = '<div class="msg assistant">What do you need? Add a client, log a session, add a clinic, log a touchpoint — just tell me.</div>';
 });
 
