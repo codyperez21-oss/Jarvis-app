@@ -96,6 +96,13 @@ input.ask:focus{outline:none;border-color:var(--gold)}
 .tog{font-size:10px;letter-spacing:.1em;padding:0 10px;height:34px;white-space:nowrap}
 .tog.on{color:var(--purple);border-color:var(--purple)}
 .bar button.go{height:34px}
+.to{font:inherit;font-size:11px;letter-spacing:.06em;color:var(--ink);background:rgba(10,10,10,.65);border:1px solid var(--line);border-radius:8px;height:34px;padding:0 6px;cursor:pointer;max-width:104px}
+.to:focus{outline:none;border-color:var(--gold)}.to.bot{border-color:var(--purple);color:var(--purple)}.to:disabled{opacity:.5;cursor:default}
+.hint{font-size:11px;line-height:1.4;color:var(--dim);padding:0 4px}.hint[hidden]{display:none}.hint b{color:var(--purple);font-weight:500}
+#replyText{white-space:pre-wrap}
+button.bot.row{font:inherit;color:inherit;background:none;border:0;text-align:left;width:100%;cursor:pointer;align-items:center;border-radius:6px;margin:-3px 0;padding:3px 6px}
+button.bot.row:hover,button.bot.row:focus-visible{background:rgba(123,108,255,.12);outline:none}
+.udot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--purple);box-shadow:0 0 8px var(--purple);margin-left:8px}
 @media (min-width:1600px){#v-dir svg.sp{height:56px;margin-top:12px}.bots{gap:12px}.word{font-size:64px}.glass{padding:16px 18px}.val{font-size:46px}}
 @media (max-width:980px){
   html,body{overflow:auto}
@@ -151,10 +158,12 @@ input.ask:focus{outline:none;border-color:var(--gold)}
 <div class="cmd" id="cmd">
   <div class="glass reply" id="reply" hidden role="status"><div id="replyText"></div><a href="index.html?chat=1" target="_blank" rel="noopener">Open full chat</a></div>
   <div class="note" id="cmdNote" hidden></div>
+  <div class="hint" id="cmdHint" hidden></div>
   <canvas id="wave" aria-hidden="true"></canvas>
   <div class="glass bar">
     <button class="mic" id="mic" type="button" aria-label="Start or stop listening"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-    <input class="ask" id="ask" type="text" placeholder="Press Space to talk, or type" autocomplete="off" aria-label="Message to Talos">
+    <select class="to" id="to" aria-label="Send to"><option value="talos">Talos</option><option value="hermes">Hermes</option><option value="pheme">Pheme</option><option value="endeavour">Endeavour</option><option value="apollo">Apollo</option><option value="tyche">Tyche</option><option value="claude">Claude</option></select>
+    <input class="ask" id="ask" type="text" placeholder="Press Space to talk, or type" autocomplete="off" aria-label="Message">
     <button class="go" id="send" type="button">SEND</button>
     <button class="tog" id="speakTog" type="button" aria-pressed="false">READ ALOUD</button>
   </div>
@@ -164,6 +173,7 @@ input.ask:focus{outline:none;border-color:var(--gold)}
 </div>
 
 <script src="talos-chat.js"></script>
+<script src="talos-bots.js"></script>
 <script>
 (function(){
 'use strict';
@@ -190,8 +200,13 @@ var D={
 function spark(p){var mn=Math.min.apply(null,p),mx=Math.max.apply(null,p),r=Math.max(mx-mn,mx*.08)||1;
   return '<svg class="sp" viewBox="0 0 200 34" preserveAspectRatio="none"><polyline points="'+p.map(function(y,i){return (2+i/(p.length-1)*196).toFixed(1)+','+(30-((y-mn)/r)*26).toFixed(1);}).join(' ')+'"/></svg>';}
 function card(id,o){$(id).innerHTML='<div class="lbl">'+esc(o.label)+'</div><div class="val">'+esc(o.value)+'<small>'+esc(o.delta)+'</small></div>'+(o.pts?spark(o.pts):'');}
-function render(){card('v-yt',D.yt);card('v-ig',D.ig);card('v-grok',D.grok);card('v-dir',D.dir);
-  $('bots').innerHTML=D.bots.map(function(b,i){var warn=b[2]==='warn';return '<div class="bot"><b><span class="dot'+(warn?' warn':'')+'"></span>'+esc(b[0])+'</b><i>'+esc(b[1])+'</i></div>';}).join('');}
+var BM=[],BS={};      /* bot queue: recent messages and a per-bot summary (status word + unread dot only) */
+function botRows(){var base=D.bots.slice();
+  [['Hermes','Relay and reviews'],['Claude','Briefs via Hermes']].forEach(function(x){if(!base.some(function(b){return b[0]===x[0];}))base.push(x);});
+  return base.map(function(b){var k=b[0].toLowerCase(),s=BS[k]||{},warn=b[2]==='warn',txt=s.word||b[1];
+    if(k==='tyche')txt='Paper only'+(s.word?' \u00b7 '+s.word:'');
+    return '<button class="bot row" type="button" data-bot="'+esc(k)+'" aria-label="Open '+esc(b[0])+' messages"><b><span class="dot'+(warn?' warn':'')+'"></span>'+esc(b[0])+(s.unread?'<span class="udot" title="Unread reply"></span>':'')+'</b><i>'+esc(txt)+'</i></button>';}).join('');}
+function render(){card('v-yt',D.yt);card('v-ig',D.ig);card('v-grok',D.grok);card('v-dir',D.dir);$('bots').innerHTML=botRows();}
 render();
 
 var SAMPLE_BRIEF={m:$('b-morning').textContent,i:$('b-inbox').textContent};
@@ -420,7 +435,7 @@ requestAnimationFrame(wave);
 
 /* ---------- command core: click the orb or press Space to talk. Speech fills the box; only Enter / SEND submits ---------- */
 var dbg=document.querySelectorAll('.dbg button'),cmd=$('cmd'),ask=$('ask'),sendB=$('send'),micB=$('mic'),tog=$('speakTog'),
-    replyBox=$('reply'),replyText=$('replyText'),note=$('cmdNote'),orb=$('orb'),
+    replyBox=$('reply'),replyText=$('replyText'),note=$('cmdNote'),hint=$('cmdHint'),sel=$('to'),dest='talos',orb=$('orb'),
     SR=window.SpeechRecognition||window.webkitSpeechRecognition,synth=window.speechSynthesis,
     rec=null,listening=false,cancelled=false,busy=false,speakOn=false,base='',finalT='',interimT='',errTm=0,fadeTm=0,stream=null,ac=null,
     talk=/[?&]mode=talk\b/.test(location.search),debug=/[?&]debug=1\b/.test(location.search);
@@ -439,7 +454,7 @@ addEventListener('resize',layout);layout();
 function openBar(){cmd.hidden=false;layout();wsize();}
 function closeBar(){stopListen(true);ask.blur();}
 function haveKey(){return window.TalosChat&&TalosChat.hasKey();}
-function signedOut(){openBar();micB.hidden=true;setNote('Sign in to talk to Talos. '+loginLink('Sign in'));ask.disabled=true;sendB.disabled=true;}
+function signedOut(){openBar();micB.hidden=true;setNote('Sign in to talk to Talos. '+loginLink('Sign in'));ask.disabled=true;sendB.disabled=true;sel.disabled=true;}
 function voiceMsg(){setNote('Voice needs the Talos window. <a href="desktop.html?mode=talk" target="_blank" rel="noopener">Open it.</a> You can still type here.');}
 
 /* mic level (optional): RMS from getUserMedia; without it the orb uses a procedural pulse */
@@ -491,10 +506,46 @@ tog.addEventListener('click',function(){speakOn=!speakOn;try{localStorage.setIte
 
 function fail(res){setState('error');clearTimeout(errTm);errTm=setTimeout(function(){if(STATE==='error')setState('idle');},1200);
   if(res.error==='auth'||res.error==='nokey')setNote(esc(res.message)+' '+loginLink('Sign in'));else setNote(esc(res.message));}
+/* ---------- who you're talking to: Talos (real time) or a bot / Claude (queued, Hermes relays) ---------- */
+var NAMES=['talos','hermes','pheme','endeavour','apollo','tyche','claude'],PFX=/^@(talos|hermes|pheme|endeavour|apollo|tyche|claude)\b[\s,:]*/i;
+function nm(t){return t==='talos'?'Talos':TalosBots.label(t);}
+function setTarget(t){if(NAMES.indexOf(t)<0)t='talos';dest=t;sel.value=t;sel.classList.toggle('bot',t!=='talos');
+  sendB.textContent=t==='talos'?'SEND':'QUEUE';
+  ask.placeholder=t==='talos'?'Press Space to talk, or type':'Message '+nm(t)+' (queued, not instant)';
+  if(t==='talos')hint.hidden=true;
+  else{hint.innerHTML=t==='claude'?'<b>Queue for Claude?</b> Hermes writes it up as a brief for you to hand over. Nothing runs by itself. Enter or QUEUE to send.'
+    :'<b>Queue for '+esc(nm(t))+'?</b> Hermes relays it on his next check, usually within an hour, not instantly. Enter or QUEUE to send.';hint.hidden=false;}}
+sel.addEventListener('change',function(){setTarget(sel.value);ask.focus();});
+ask.addEventListener('input',function(){var m=PFX.exec(ask.value);if(m&&/\s|[,:]/.test(ask.value.charAt(m[0].length-1)||' ')&&ask.value.length>m[0].length-1){setTarget(m[1].toLowerCase());ask.value=ask.value.slice(m[0].length);}});
+function sendBot(to,text){
+  busy=true;sendB.disabled=true;setNote('');setState('thinking');
+  TalosBots.post(to,text).then(function(res){
+    busy=false;sendB.disabled=false;
+    if(res.ok){ask.value='';setState('idle');
+      showReply('Queued for '+nm(to)+'. Hermes relays it on his next check; the reply shows on the '+nm(to)+' row.');refreshBots();}
+    else{setState('error');clearTimeout(errTm);errTm=setTimeout(function(){if(STATE==='error')setState('idle');},1200);
+      if(res.error==='auth'||res.error==='nokey')setNote(esc(res.message)+' '+loginLink('Sign in'));else setNote(esc(res.message));}   /* text stays in the box so nothing is lost */
+    ask.focus();});}
+function openThread(bot){
+  if(!haveKey()){signedOut();return;}
+  openBar();setTarget(bot);
+  var ms=BM.filter(function(m){return m.to===bot;}).slice(0,3).reverse();
+  if(!ms.length)showReply('No messages to '+nm(bot)+' yet. Type below; it queues and Hermes relays it, usually within an hour.');
+  else showReply(ms.map(function(m){return 'You: '+m.text+'\n'+nm(bot)+' ('+(TalosBots.word(m.status)||m.status)+')'+((m.reply||m.note)?': '+(m.reply||m.note):'');}).join('\n\n'));
+  if(BM.length){var latest=BM.filter(function(m){return m.to===bot;}).map(function(m){return m.updated_at;}).sort().pop();if(latest){TalosBots.markSeen(bot,latest);BS=TalosBots.summarize(BM);render();}}
+  ask.focus();}
+$('bots').addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('.bot');if(b&&b.dataset.bot)openThread(b.dataset.bot);});
+function refreshBots(){if(!TalosBots.hasKey())return;
+  TalosBots.list().then(function(r){if(r&&r.ok){BM=r.messages;BS=TalosBots.summarize(BM);render();}});}
+refreshBots();setInterval(function(){if(!hidden)refreshBots();},60000);
+
 function send(){
   if(listening){stopListen(false);return;}                 /* Enter while listening just ends it; the transcript fills the box and waits */
   var text=ask.value.trim();if(!text||busy)return;
   if(!haveKey()){signedOut();return;}
+  var route=dest,m=PFX.exec(text);
+  if(m){route=m[1].toLowerCase();text=text.slice(m[0].length).trim();setTarget(route);if(!text){ask.value='';return;}}
+  if(route!=='talos'){sendBot(route,text);return;}
   busy=true;sendB.disabled=true;setNote('');ask.value='';setState('thinking');
   TalosChat.send(text).then(function(res){
     busy=false;sendB.disabled=false;
