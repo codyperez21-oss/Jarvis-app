@@ -148,13 +148,13 @@ input.ask:focus{outline:none;border-color:var(--gold)}
     <div class="glass bots" id="bots"></div>
   </section>
 </div>
-<div class="cmd" id="cmd" hidden>
+<div class="cmd" id="cmd">
   <div class="glass reply" id="reply" hidden role="status"><div id="replyText"></div><a href="index.html?chat=1" target="_blank" rel="noopener">Open full chat</a></div>
   <div class="note" id="cmdNote" hidden></div>
   <canvas id="wave" aria-hidden="true"></canvas>
   <div class="glass bar">
     <button class="mic" id="mic" type="button" aria-label="Start or stop listening"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-    <input class="ask" id="ask" type="text" placeholder="Talk to Talos, then press Enter" autocomplete="off" aria-label="Message to Talos">
+    <input class="ask" id="ask" type="text" placeholder="Press Space to talk, or type" autocomplete="off" aria-label="Message to Talos">
     <button class="go" id="send" type="button">SEND</button>
     <button class="tog" id="speakTog" type="button" aria-pressed="false">READ ALOUD</button>
   </div>
@@ -437,7 +437,7 @@ function layout(){var g=geom(),w=Math.min(560,innerWidth-32);
   cmd.style.width=w+'px';cmd.style.left=(g.ox-w/2)+'px';cmd.style.bottom=Math.max(12,innerHeight-(g.oy+g.R0))+'px';}
 addEventListener('resize',layout);layout();
 function openBar(){cmd.hidden=false;layout();wsize();}
-function closeBar(){stopListen(true);cmd.hidden=true;}
+function closeBar(){stopListen(true);ask.blur();}
 function haveKey(){return window.TalosChat&&TalosChat.hasKey();}
 function signedOut(){openBar();micB.hidden=true;setNote('Sign in to talk to Talos. '+loginLink('Sign in'));ask.disabled=true;sendB.disabled=true;}
 function voiceMsg(){setNote('Voice needs the Talos window. <a href="desktop.html?mode=talk" target="_blank" rel="noopener">Open it.</a> You can still type here.');}
@@ -509,12 +509,12 @@ micB.addEventListener('click',function(){if(listening)stopListen(false);else sta
 orb.addEventListener('click',toggleListen);
 function editable(t){return t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));}
 document.addEventListener('keydown',function(e){
-  if(e.key==='Escape'){if(listening){stopListen(true);e.preventDefault();}else if(!cmd.hidden&&!ask.value.trim()){closeBar();e.preventDefault();}return;}
+  if(e.key==='Escape'){if(listening){stopListen(true);e.preventDefault();}else if(document.activeElement===ask&&!ask.value.trim()){closeBar();e.preventDefault();}return;}
   if(e.code!=='Space')return;
   if(e.ctrlKey&&e.shiftKey&&!e.altKey){e.preventDefault();toggleListen();return;}                 /* works anywhere on the page */
   if(!e.ctrlKey&&!e.shiftKey&&!e.altKey&&!e.metaKey&&!editable(e.target)&&!/^(BUTTON|A)$/.test(e.target.tagName)){e.preventDefault();toggleListen();}});
-if(!haveKey()){ /* signed out: no mic, no network until Cody signs in */ }
-if(talk){openBar();if(haveKey())ask.focus();else signedOut();}
+if(!haveKey())signedOut();   /* signed out: sign-in note, no mic, no network */
+if(talk){openBar();if(haveKey())ask.focus();}
 
 /* ---------- parallax tilt (CSS vars, rAF-throttled) ---------- */
 var hud=$('hud'),pend=false,px=0,py=0;
