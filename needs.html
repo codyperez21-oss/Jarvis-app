@@ -61,6 +61,8 @@ function buildCards() {
   items.forEach(i => { if (!grouped.has(ikey(i))) cards.push({ type:'item', key:ikey(i), item:i, due:dueMs(i), age:Date.parse(i.report_updated_at) || 0 }); });
   (D.batches || []).filter(b => !HIDDEN.has('b:' + b.batch_id) && inBF(b)).forEach(b => cards.push({ type:'batch', key:'b:' + b.batch_id, batch:b, due:Infinity, age:Date.parse(b.created_at) || 0 }));
   (D.social_batches || []).filter(b => !HIDDEN.has('s:' + b.batch_id) && inBF(b)).forEach(b => cards.push({ type:'social', key:'s:' + b.batch_id, batch:b, due:Date.parse(b.expires_at) || Infinity, age:Date.parse(b.created_at) || 0 }));
+  (D.rvltn_texts || []).filter(t => !HIDDEN.has('rt:' + t.draft_id) && inBF(t)).forEach(t => cards.push({ type:'rtext', key:'rt:' + t.draft_id, t, due:Infinity, age:Date.parse(t.created_at) || 0 }));
+  (D.rvltn_appts || []).filter(a => !HIDDEN.has('ra:' + a.proposal_id) && inBF(a)).forEach(a => cards.push({ type:'rappt', key:'ra:' + a.proposal_id, a, due:Date.parse(a.start_at) || Infinity, age:Date.parse(a.created_at) || 0 }));
   cards.sort((a, b) => (a.due - b.due) || (a.age - b.age));
   return cards;
 }
@@ -186,6 +188,81 @@ function socRecent(b) {
   }).join('') : '';
   return '<div class="rec"><div class="t">' + esc(b.label) + ' · ' + esc(b.count) + ' actions</div><div class="m">' + chip('pheme') + bizTag('social') + '<span class="pill ' + cls + '">' + esc(L[b.status] || b.status) + '</span>' + (b.approved > 0 ? '<span>' + esc(b.posted) + '/' + esc(b.approved) + ' posted</span>' : '') + '</div>' + (b.note ? '<div class="q-sub">“' + esc(b.note) + '”</div>' : '') + (b.ack_note ? '<div class="stline">' + esc(b.ack_note) + '</div>' : '') + lines + '</div>';
 }
+/* ---- RVLTN text drafts and appointment proposals (Hermes) ---- */
+const RV = {};
+const ET = 'America/New_York';
+const etFmt = new Intl.DateTimeFormat('en-US', { timeZone: ET, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23' });
+function etParts(d) { const o = {}; etFmt.formatToParts(d).forEach(p => { o[p.type] = p.value; }); return o; }
+function etInput(iso) { if (!iso) return ''; const o = etParts(new Date(iso)); return o.year + '-' + o.month + '-' + o.day + 'T' + o.hour + ':' + o.minute; }
+function etToIso(v) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(v || ''); if (!m) return null;
+  const n = m.slice(1).map(Number);
+  for (const off of [4, 5]) { const t = new Date(Date.UTC(n[0], n[1] - 1, n[2], n[3] + off, n[4])), p = etParts(t); if (+p.year === n[0] && +p.month === n[1] && +p.day === n[2] && +p.hour === n[3] && +p.minute === n[4]) return t.toISOString().replace(/\.\d{3}Z$/, 'Z'); }
+  return null;
+}
+function etLabel(iso) { return iso ? new Date(iso).toLocaleString('en-US', { timeZone:ET, weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit' }) : ''; }
+const rvIn = 'width:100%;margin-top:8px;min-height:44px;background:var(--raised);color:inherit;border:1px solid var(--line);border-radius:10px;padding:0 12px;font:inherit;font-size:16px';
+const rvNote = (id, ph) => '<input type="text" maxlength="500" data-rv="' + esc(id) + '|note" value="' + esc((RV[id] || {}).note || '') + '" placeholder="' + esc(ph) + '" style="' + rvIn + '">';
+function renderRText(c) {
+  const t = c.t, k = c.key, st = RV[t.draft_id] || {}, ed = st.editing, da = ' data-key="' + esc(k) + '"';
+  const body = ed ? '<textarea data-rv="' + esc(t.draft_id) + '|text" maxlength="1600" style="width:100%;min-height:110px;margin-top:8px;background:var(--raised);color:inherit;border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;font-size:16px">' + esc(st.text != null ? st.text : t.draft_text) + '</textarea>'
+    : '<pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.5 \'DM Sans\',sans-serif;background:var(--raised);border-radius:10px;padding:10px 12px;margin-top:8px">' + esc(t.draft_text) + '</pre>';
+  const acts = ed ? '<button type="button" class="btn primary" data-act="rt-save"' + da + '>Approve edited text</button><button type="button" class="btn ghost" data-act="rt-cancel"' + da + '>Cancel</button>'
+    : '<button type="button" class="btn primary" data-act="rt-approve"' + da + '>Approve</button><button type="button" class="btn" data-act="rt-edit"' + da + '>Edit</button><button type="button" class="btn" data-act="rt-hold"' + da + '>Hold</button><button type="button" class="btn" data-act="rt-redraft"' + da + '>Redraft</button>';
+  return '<article class="q' + (FOCUS === k ? ' focus' : '') + '" tabindex="0" data-key="' + esc(k) + '"><div class="q-top">' + chip('hermes') + bizTag('rvltn') + '<span class="pill">Approval</span><span class="sp"></span>' + (c.age ? '<span class="pill">' + esc(ago(c.age)) + '</span>' : '') + '</div>' +
+    '<h3 class="q-title">Text reply to ' + esc(t.client_name) + '</h3>' + (t.inbound_preview ? '<div class="q-sub">They wrote: ' + esc(t.inbound_preview) + '</div>' : '') + body +
+    (ed ? '' : rvNote(t.draft_id, 'Note for Hermes (needed for Redraft, optional otherwise)')) + '<div class="q-act" style="margin-top:10px">' + acts + '</div><div class="q-sub">Sends only after you approve here.</div></article>';
+}
+function renderRAppt(c) {
+  const a = c.a, k = c.key, st = RV[a.proposal_id] || {}, ed = st.editing, da = ' data-key="' + esc(k) + '"', id = esc(a.proposal_id);
+  const ty = a.session_type ? a.session_type.charAt(0).toUpperCase() + a.session_type.slice(1) : 'Type not set';
+  const where = a.location || (a.default_location ? a.default_location + ' (address on file)' : 'No location');
+  const f = (n, d) => st[n] != null ? st[n] : d;
+  const form = '<label class="q-sub" style="display:block;margin-top:8px">Start (Miami time)<input type="datetime-local" data-rv="' + id + '|start" value="' + esc(f('start', etInput(a.start_at))) + '" style="' + rvIn + '"></label>' +
+    '<label class="q-sub" style="display:block">End (blank = 60 min)<input type="datetime-local" data-rv="' + id + '|end" value="' + esc(f('end', etInput(a.end_at))) + '" style="' + rvIn + '"></label>' +
+    '<label class="q-sub" style="display:block">Location<input type="text" maxlength="200" data-rv="' + id + '|location" value="' + esc(f('location', a.location || '')) + '" style="' + rvIn + '"></label>' +
+    '<label class="q-sub" style="display:block">Type<select data-rv="' + id + '|type" style="' + rvIn + '"><option value="">Choose…</option>' + ['training', 'recovery'].map(x => '<option value="' + x + '"' + (f('type', a.session_type || '') === x ? ' selected' : '') + '>' + x.charAt(0).toUpperCase() + x.slice(1) + '</option>').join('') + '</select></label>';
+  const info = '<div class="q-prev" style="white-space:pre-wrap">When: ' + esc(etLabel(a.start_at)) + '\nEnds: ' + esc(a.end_at ? etLabel(a.end_at) : 'default 60 minutes') + '\nWhere: ' + esc(where) + '\nType: ' + esc(ty) + '</div>';
+  const acts = ed ? '<button type="button" class="btn primary" data-act="ra-save"' + da + '>Approve edited</button><button type="button" class="btn ghost" data-act="ra-cancel"' + da + '>Cancel</button>'
+    : '<button type="button" class="btn primary" data-act="ra-approve"' + da + '>Approve</button><button type="button" class="btn" data-act="ra-edit"' + da + '>Edit</button><button type="button" class="btn" data-act="ra-hold"' + da + '>Hold</button><button type="button" class="btn" data-act="ra-redraft"' + da + '>Redraft</button>';
+  return '<article class="q' + (FOCUS === k ? ' focus' : '') + '" tabindex="0" data-key="' + esc(k) + '"><div class="q-top">' + chip('hermes') + bizTag('rvltn') + '<span class="pill">Approval</span><span class="sp"></span><span class="pill amber">' + esc(when(c.due)) + '</span></div>' +
+    '<h3 class="q-title">Appointment for ' + esc(a.client_name) + '</h3>' + (a.source_snippet ? '<div class="q-sub">Their text: ' + esc(a.source_snippet) + '</div>' : '') + (a.write_error ? '<div class="q-sub" style="color:var(--red)">Last attempt could not reach the calendar. Nothing was added.</div>' : '') +
+    (ed ? form : info) + (ed ? '' : rvNote(a.proposal_id, 'Note for Hermes (needed for Redraft, optional otherwise)')) + '<div class="q-act" style="margin-top:10px">' + acts + '</div><div class="q-sub">Goes on your calendar only after you approve here.</div></article>';
+}
+function rvAct(a, key, card) {
+  if (!card) return;
+  const isT = a.indexOf('rt-') === 0, x = isT ? card.t : card.a, id = isT ? x.draft_id : x.proposal_id, st = RV[id] = RV[id] || {}, note = (st.note || '').trim(), op = a.slice(3);
+  if (op === 'edit') { st.editing = true; if (isT) st.text = x.draft_text; return renderAll(); }
+  if (op === 'cancel') { delete RV[id]; return renderAll(); }
+  let body, label;
+  if (isT) {
+    if (op === 'save') { const t = (st.text || '').trim(); if (!t) return toast('Edited text can’t be empty.'); body = { draftId:id, action:'edit', text:t, note:note || null, seen:x.draft_hash }; label = 'Approved text to ' + x.client_name; }
+    else if (op === 'approve') { body = { draftId:id, action:'approve', note:note || null, seen:x.draft_hash }; label = 'Approved text to ' + x.client_name; }
+  } else {
+    if (op === 'save') {
+      const s = etToIso(st.start || etInput(x.start_at)), en = (st.end != null ? st.end : etInput(x.end_at)) ? etToIso(st.end != null ? st.end : etInput(x.end_at)) : null, ty = st.type != null ? st.type : (x.session_type || '');
+      if (!s) return toast('Pick a valid start time.'); if ((st.end || '') && !en) return toast('End time isn’t valid.'); if (!ty) return toast('Choose training or recovery.');
+      body = { proposalId:id, action:'edit', start:s, end:en, location:(st.location != null ? st.location : (x.location || '')).trim() || null, type:ty, note:note || null, seen:x.start_key }; label = 'Added appointment for ' + x.client_name;
+    } else if (op === 'approve') { if (!x.session_type) return toast('Choose training or recovery first. Tap Edit.'); body = { proposalId:id, action:'approve', note:note || null, seen:x.start_key }; label = 'Added appointment for ' + x.client_name; }
+  }
+  if (op === 'hold' || op === 'redraft') {
+    if (op === 'redraft' && !note) return toast('Type what Hermes should change in the note box first.');
+    body = isT ? { draftId:id, action:'hold', note:op === 'redraft' ? 'REDRAFT: ' + note : (note || null), seen:x.draft_hash } : { proposalId:id, action:'hold', note:op === 'redraft' ? 'REDRAFT: ' + note : (note || null), seen:x.start_key };
+    label = (op === 'redraft' ? 'Redraft requested' : 'Held') + (isT ? ' text' : ' appointment');
+  }
+  if (!body) return;
+  schedule(key, label, () => api(isT ? 'rvltn-text-decide' : 'rvltn-appt-decide', { method:'POST', body: JSON.stringify(body) }).then(r => { delete RV[id]; return r; }));
+}
+function rvRecent(r) {
+  const t = r.kind === 'text', d = r.decision, ak = r.ack_status;
+  let label, cls = 'amber';
+  if (d === 'hold') { label = r.status === 'redraft' ? 'Redraft requested' : 'Held'; cls = ''; }
+  else if (ak === 'done') { label = t ? 'Sent' : 'Hermes confirmed'; cls = 'green'; }
+  else if (ak === 'failed') { label = 'Hermes reported a failure'; cls = 'red'; }
+  else label = t ? 'Waiting for Hermes to send' : 'On your schedule';
+  if (!t && d !== 'hold' && ak !== 'failed') cls = 'green';
+  return '<div class="rec"><div class="t">' + esc(t ? 'Text to ' + r.client_name : 'Appointment for ' + r.client_name + (r.start_at ? ' · ' + etLabel(r.start_at) : '')) + '</div><div class="m">' + chip('hermes') + bizTag('rvltn') + '<span class="pill ' + cls + '">' + esc(label) + '</span></div>' + (r.ack_note ? '<div class="stline">' + esc(r.ack_note) + '</div>' : '') + '</div>';
+}
 function decisionText(r) {
   const d = r.decision; if (d === 'approve') return 'Approved'; if (d === 'changes') return 'Changes requested'; if (d === 'dismiss') return 'Dismissed'; if (d === 'other') return 'Your answer';
   if (String(d).indexOf('option:') === 0) { const o = (r.options || []).find(x => 'option:' + x.id === d); return o ? o.label : 'Chosen'; } return d;
@@ -203,6 +280,7 @@ function histRow(r) {
 function counts() {
   const c = { all: 0 }; const add = b => { b = b || 'rvltn'; c[b] = (c[b] || 0) + 1; c.all++; };
   (D.items || []).filter(i => !HIDDEN.has(ikey(i))).forEach(i => add(i.business)); (D.batches || []).filter(b => !HIDDEN.has('b:' + b.batch_id)).forEach(b => add(b.business)); (D.social_batches || []).filter(b => !HIDDEN.has('s:' + b.batch_id)).forEach(b => add('social'));
+  (D.rvltn_texts || []).filter(t => !HIDDEN.has('rt:' + t.draft_id)).forEach(() => add('rvltn')); (D.rvltn_appts || []).filter(a => !HIDDEN.has('ra:' + a.proposal_id)).forEach(() => add('rvltn'));
   return c;
 }
 function renderChips() {
@@ -229,7 +307,7 @@ function renderAll() {
     $('#subtitle').textContent = n ? n + (n === 1 ? ' thing is' : ' things are') + ' waiting on you' + (BF !== 'all' ? ' in ' + BIZ[BF].name : '') : 'Nothing waiting';
     if (CARDS.length) {
       h += '<div class="hint touch">Swipe right to approve, left to request changes.</div><div class="hint keys">J / K move · A approve · C changes · 1–4 options · E expand · U undo</div>';
-      h += CARDS.map(c => c.type === 'group' ? renderGroup(c) : c.type === 'batch' ? renderBatch(c) : c.type === 'social' ? renderSocial(c) : renderItem(c)).join('');
+      h += CARDS.map(c => c.type === 'group' ? renderGroup(c) : c.type === 'batch' ? renderBatch(c) : c.type === 'social' ? renderSocial(c) : c.type === 'rtext' ? renderRText(c) : c.type === 'rappt' ? renderRAppt(c) : renderItem(c)).join('');
     } else {
       const nx = D.next_scheduled;
       h += '<div class="empty"><h2>' + (BF === 'all' ? 'You’re all caught up' : 'Nothing waiting here') + '</h2><p>' + (BF !== 'all' ? 'No open items for ' + esc(BIZ[BF].name) + '.' : nx ? 'Next up: ' + esc(nx.label) + ' · ' + esc(nx.source === 'talos' ? 'Schedule' : botName(nx.source)) + ', ' + esc(new Date(nx.at).toLocaleString('en-US', { weekday:'short', hour:'numeric', minute:'2-digit' })) : 'Nothing is scheduled yet.') + '</p></div>';
@@ -237,6 +315,8 @@ function renderAll() {
     const rec = (D.recent || []).filter(r => inBF(r) && !HIDDEN.has('w:' + r.source + ':' + r.week_of + ':' + r.item_id));
     const mine = PEND.map(p => '<div class="rec"><div class="t">' + esc(p.label) + '</div><div class="m"><span class="pill">Sending in a moment — Undo</span></div></div>').join('');
     if (rec.length || mine) h += '<div class="sec">In progress</div>' + mine + rec.map(histRow).join('');
+    const rrec = (D.rvltn_recent || []).filter(x => BF === 'all' || BF === 'rvltn');
+    if (rrec.length) h += '<div class="sec">RVLTN texts and appointments · last 14 days</div>' + rrec.map(rvRecent).join('');
     const srec = (D.social_recent || []).filter(x => BF === 'all' || BF === 'social');
     if (srec.length) h += '<div class="sec">Social batches · last 14 days</div>' + srec.map(socRecent).join('');
   }
@@ -286,6 +366,7 @@ function openNote(key, mode) { NOTE = { key, mode }; renderAll(); }
 function act(a, key, el) {
   const card = CARDS.find(c => c.key === key);
   if (a.indexOf('soc-') === 0) return socAct(a, key, el, card);
+  if (a.indexOf('rt-') === 0 || a.indexOf('ra-') === 0) return rvAct(a, key, card);
   if (a === 'approve-group') return approveGroup(card);
   if (a === 'expand') { EXPANDED[key] = !EXPANDED[key]; return renderAll(); }
   if (a === 'approve-batch') { if (!EXPANDED[key]) return toast('Open the emails first so you can read them.'); return batchDecide(card.batch, 'approve'); }
@@ -316,7 +397,7 @@ document.addEventListener('click', e => {
   const f = e.target.closest('[data-bf]'); if (f) { BF = f.dataset.bf; FOCUS = null; NOTE = null; try { history.replaceState(null, '', BF === 'all' ? 'needs.html' : 'needs.html?b=' + BF); } catch (x) {} renderAll(); return; }
   const b = e.target.closest('[data-act]'); if (b && !b.disabled) act(b.dataset.act, b.dataset.key, b);
 });
-document.addEventListener('input', e => { const t = e.target; if (!t.matches) return; if (t.matches('textarea[data-sedit]')) { const p = t.dataset.sedit.split('|'); (SOC[p[0]] = SOC[p[0]] || {})[p[1]] = { d:'edit', text:t.value }; } else if (t.matches('input[data-socnote]')) SOCNOTE[t.dataset.socnote] = t.value; });
+document.addEventListener('input', e => { const t = e.target; if (!t.matches) return; if (t.matches('textarea[data-sedit]')) { const p = t.dataset.sedit.split('|'); (SOC[p[0]] = SOC[p[0]] || {})[p[1]] = { d:'edit', text:t.value }; } else if (t.matches('input[data-socnote]')) SOCNOTE[t.dataset.socnote] = t.value; else if (t.matches('[data-rv]')) { const p = t.dataset.rv.split('|'); (RV[p[0]] = RV[p[0]] || {})[p[1]] = t.value; } });
 $('#undoBtn').addEventListener('click', undo);
 
 /* ---- swipe ---- */
@@ -344,10 +425,11 @@ document.addEventListener('keydown', e => {
   if (k === 'j' || k === 'k') { idx = Math.max(0, Math.min(CARDS.length - 1, idx + (k === 'j' ? 1 : -1))); FOCUS = CARDS[idx] && CARDS[idx].key; renderAll(); const el = document.querySelector('.q.focus'); if (el) el.scrollIntoView({ block:'center', behavior:'smooth' }); return; }
   if (k === 'u' || k === 'z') return undo();
   if (!c) return;
+  if (c.type === 'rtext' || c.type === 'rappt') return;
   if (k === 'e' && c.type !== 'item') return act('expand', c.key);
   if (c.type === 'group') { if (k === 'a') approveGroup(c); return; }
   if (c.type === 'batch') { if (k === 'a') act('approve-batch', c.key); return; }
-  if (c.type === 'social') return;
+  if (c.type === 'social' || c.type === 'rtext' || c.type === 'rappt') return;
   const it = c.item;
   if (k === 'a' && it.kind === 'approve') act('approve', c.key);
   else if (k === 'c' && it.kind === 'approve') act('changes', c.key);
