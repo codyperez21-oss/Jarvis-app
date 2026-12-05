@@ -424,7 +424,7 @@ async function handleAction(action, id, btnEl) {
   }
 }
 
-const USE_SMS_LINK = true; // true: open prefilled Messages (sent from the phone itself). false: old gateway auto-send.
+const USE_SMS_LINK = false; // false: one-tap auto-send through the Android SMS gateway (default). true: open prefilled Messages instead (for iPhone).
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !window.__pendingSms) return;
   const p = window.__pendingSms; window.__pendingSms = null;
@@ -608,11 +608,11 @@ async function loadDashboard() {
               <textarea class="draft-message-input" rows="3" readonly onclick="this.select()">${item.draftMessage}</textarea>
               <div class="focus-actions">
                 <button class="focus-btn done" onclick="selectDraft(this)">Select Text</button>
-                ${item.actionType === 'recovery_reachout' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('recovery_done', '${item.id}', this)">Open in Messages</button><button class="focus-btn done" onclick="handleAction('recovery_done', '${item.id}', this)">Done</button>` : `<button class="focus-btn done" onclick="handleAction('recovery_done', '${item.id}', this)">Done</button>`) : ''}
-                ${item.actionType === 'session_confirmation' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('session_confirmation_done', '${item.id}', this)">Open in Messages</button><button class="focus-btn done" onclick="handleAction('session_confirmation_done', '${item.id}', this)">Done</button>` : `<button class="focus-btn done" onclick="handleAction('session_confirmation_done', '${item.id}', this)">Sent</button>`) : ''}
-                ${item.actionType === 'custom_text' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('custom_text_done', '${item.id}', this)">Open in Messages</button><button class="focus-btn done" onclick="handleAction('custom_text_done', '${item.id}', this)">Done</button>` : '') : ''}
-                ${item.actionType === 'holiday_text' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('holiday_text_done', '${item.id}', this)">Open in Messages</button><button class="focus-btn done" onclick="handleAction('holiday_text_done', '${item.id}', this)">Done</button>` : '') : ''}
-                ${item.actionType === 'day_after_checkin' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('day_after_checkin_done', '${item.id}', this)">Open in Messages</button><button class="focus-btn done" onclick="handleAction('day_after_checkin_done', '${item.id}', this)">Done</button>` : `<button class="focus-btn done" onclick="handleAction('day_after_checkin_done', '${item.id}', this)">Sent</button>`) : ''}
+                ${item.actionType === 'recovery_reachout' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('recovery_done', '${item.id}', this)">Send Text</button><button class="focus-btn done" onclick="handleAction('recovery_done', '${item.id}', this)">Done</button>` : `<button class="focus-btn done" onclick="handleAction('recovery_done', '${item.id}', this)">Done</button>`) : ''}
+                ${item.actionType === 'session_confirmation' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('session_confirmation_done', '${item.id}', this)">Send Text</button><button class="focus-btn done" onclick="handleAction('session_confirmation_done', '${item.id}', this)">Done</button>` : `<button class="focus-btn done" onclick="handleAction('session_confirmation_done', '${item.id}', this)">Sent</button>`) : ''}
+                ${item.actionType === 'custom_text' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('custom_text_done', '${item.id}', this)">Send Text</button><button class="focus-btn done" onclick="handleAction('custom_text_done', '${item.id}', this)">Done</button>` : '') : ''}
+                ${item.actionType === 'holiday_text' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('holiday_text_done', '${item.id}', this)">Send Text</button><button class="focus-btn done" onclick="handleAction('holiday_text_done', '${item.id}', this)">Done</button>` : '') : ''}
+                ${item.actionType === 'day_after_checkin' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('day_after_checkin_done', '${item.id}', this)">Send Text</button><button class="focus-btn done" onclick="handleAction('day_after_checkin_done', '${item.id}', this)">Done</button>` : `<button class="focus-btn done" onclick="handleAction('day_after_checkin_done', '${item.id}', this)">Sent</button>`) : ''}
                 <button class="focus-btn snooze" onclick="handleAction('${snoozeActionFor(item.actionType)}', '${item.id}', this)">Snooze</button>
               </div>
             ` : `
