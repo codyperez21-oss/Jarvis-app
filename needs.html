@@ -227,6 +227,7 @@ function renderRAppt(c) {
     : '<button type="button" class="btn primary" data-act="ra-approve"' + da + '>Approve</button><button type="button" class="btn" data-act="ra-edit"' + da + '>Edit</button><button type="button" class="btn" data-act="ra-hold"' + da + '>Hold</button><button type="button" class="btn" data-act="ra-redraft"' + da + '>Redraft</button>';
   return '<article class="q' + (FOCUS === k ? ' focus' : '') + '" tabindex="0" data-key="' + esc(k) + '"><div class="q-top">' + chip('hermes') + bizTag('rvltn') + '<span class="pill">Approval</span><span class="sp"></span><span class="pill amber">' + esc(when(c.due)) + '</span></div>' +
     '<h3 class="q-title">Appointment for ' + esc(a.client_name) + '</h3>' + (a.source_snippet ? '<div class="q-sub">Their text: ' + esc(a.source_snippet) + '</div>' : '') + (a.write_error ? '<div class="q-sub" style="color:var(--red)">Last attempt could not reach the calendar. Nothing was added.</div>' : '') +
+    (Date.parse(a.start_at) < Date.now() ? '<div class="q-sub" style="color:var(--red)">This start time has already passed. Check the time before you approve.</div>' : '') +
     (ed ? form : info) + (ed ? '' : rvNote(a.proposal_id, 'Note for Hermes (needed for Redraft, optional otherwise)')) + '<div class="q-act" style="margin-top:10px">' + acts + '</div><div class="q-sub">Goes on your calendar only after you approve here.</div></article>';
 }
 function rvAct(a, key, card) {
