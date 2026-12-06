@@ -44,8 +44,18 @@ pending ──approve/edit──▶ queued ──claim──▶ sending ──�
 
 Single-recipient outcomes appear as `rvltn_text_result` (information only). Group drafts and holds appear as `approve_rvltn_text`. See `docs/grok-rvltn-text-approvals.md` section 3.
 
+## Day-after check-ins (T2)
+
+Every day at 9:30 AM Miami time a job (`talos_dayafter_generate`) looks at recovery sessions marked Completed yesterday or the day before whose notes carry a `[CHECKIN_DRAFT]` line (written by whatever logs the session notes; that writer is outside n8n). For each one with a phone number on file it creates a normal single-recipient draft (`purpose = day_after_checkin`, id `dayafter-<session id>`, so it can never be created twice). It then shows up in Needs You as a "Check-in text" card and sends through the same path as every other approved text.
+
+- **First-session review line.** If the session is the client's first Completed session of any type, the draft ends with a Google review request and the review link. Cody can edit the wording on the card before approving.
+- **Home card retired.** The generator marks the old Home day-after card for that session done (`resolved_via = needs_you`), so it is never offered twice. Dashboard Data is unchanged.
+- **Push.** One push after the run when new drafts were created: "N check-in texts waiting for your approval".
+- **Expiry.** Drafts expire after 36 hours. Approving a stale one needs "Send anyway".
+- **Limits.** The draft body is exactly the existing `[CHECKIN_DRAFT]` line. If a session has no such line, no draft is made. Talos does not write the body itself yet.
+
 ## Not in this change
 
-- Day-after check-in drafting with the first-session review line, and moving the other Home text cards onto this queue (T2, T3).
+- Moving the other Home text cards (recovery reach-out, session confirmation, custom, holiday) onto this queue (T3).
 - Delivery receipts. Needs a gateway test text to learn what the gateway reports.
 - A push when a draft fails before reaching the gateway (no phone on file, hash mismatch). The card shows it in Needs You. Push for those arrives with the `bot_alert` work.
