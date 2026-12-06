@@ -514,7 +514,7 @@ function setTarget(t){if(NAMES.indexOf(t)<0)t='talos';dest=t;sel.value=t;sel.cla
   ask.placeholder=t==='talos'?'Press Space to talk, or type':'Message '+nm(t)+' (queued, not instant)';
   if(t==='talos')hint.hidden=true;
   else{hint.innerHTML=t==='claude'?'<b>Queue for Claude?</b> Hermes writes it up as a brief for you to hand over. Nothing runs by itself. Enter or QUEUE to send.'
-    :'<b>Queue for '+esc(nm(t))+'?</b> Hermes relays it on his next check, usually within an hour, not instantly. Enter or QUEUE to send.';hint.hidden=false;}}
+    :'<b>Queue for '+esc(nm(t))+'?</b> Hermes relays it on his next check, usually within an hour, not instantly. Enter or QUEUE to send.'+(t==='chiron'?' <b>No client health details here.</b>':'');hint.hidden=false;}}
 sel.addEventListener('change',function(){setTarget(sel.value);ask.focus();});
 ask.addEventListener('input',function(){var m=PFX.exec(ask.value);if(m&&/\s|[,:]/.test(ask.value.charAt(m[0].length-1)||' ')&&ask.value.length>m[0].length-1){setTarget(m[1].toLowerCase());ask.value=ask.value.slice(m[0].length);}});
 function sendBot(to,text){
