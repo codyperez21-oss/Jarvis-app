@@ -2,6 +2,8 @@
 
 Two new `POST /webhook/grok-ingest` event types let Hermes put an RVLTN client text draft, or an appointment a client confirmed by text, in front of Cody in **Needs You → RVLTN**. Nothing is sent and nothing lands on the schedule until Cody approves it in Talos. Chat approval does not count.
 
+> **Who sends (changed in T1).** For a **single-recipient** draft, **Talos sends the text itself** through the Android SMS gateway after Cody approves. Hermes must **not** send it. Hermes receives the outcome as a `rvltn_text_result` item (section 3). For a **group** draft (`recipient_mode: "group"`), Hermes still sends after approval, because a group message has to go out in the existing Google Messages thread. Full detail in `docs/rvltn-texting.md`.
+
 RVLTN client texting only. Not for Replete RX clinic outreach, and not mixed into `draft_ready` or `social_batch_ready`.
 
 Auth is the existing `X-Ingest-Key` header, same credential as `/grok-ingest`, `/grok-decisions`, `/grok-bot-messages`, `/grok-rvltn-clients`. No new key. The ingest key gets no new write privileges beyond these two events and `decision_ack`. It still cannot call `clients-data` or `dashboard-action`.
@@ -19,6 +21,9 @@ Never put health, session-note, condition, or evaluation content in any field. N
   "draft_text": "Example draft only.",
   "draft_hash": "<sha256 hex of draft_text>",
   "inbound_preview": "Short context, max 280 chars, no clinical detail.",
+  "recipient_mode": "single",
+  "purpose": "reply",
+  "expires_at": "2026-12-06T15:00:00-05:00",
   "dry_run": false,
   "test": false
 }
@@ -27,7 +32,11 @@ Never put health, session-note, condition, or evaluation content in any field. N
 | Field | Rule |
 |---|---|
 | `draft_id` | Required. `A-Z a-z 0-9 _ . : -`, max 60. Unique per draft. |
-| `client_id` | Required. A client id from `GET /grok-rvltn-clients`. Unknown id is rejected. |
+| `client_id` | Required for `single`. A client id from `GET /grok-rvltn-clients`. Unknown id is rejected. Not allowed together with `client_ids`. |
+| `recipient_mode` | Optional, `single` (default) or `group`. |
+| `client_ids` | Required for `group`: 2 to 10 distinct client ids. Not allowed for `single`. |
+| `purpose` | Optional, lowercase letters and underscores, max 40 (for example `reply`, `reminder`, `group_update`). Display only. |
+| `expires_at` | Optional ISO-8601 with offset, must be in the future and within 7 days. Default is 24 hours after creation. After it passes, the card is marked stale and approval needs an explicit "Send anyway". |
 | `thread_ref` | Required. Opaque Google Messages thread reference, max 200. No phone number needed. |
 | `draft_text` | Required, max 1600 chars. Rejected if it contains an email, phone number, or a full client name. |
 | `draft_hash` | Required. Lowercase hex SHA-256 of the **UTF-8 bytes of `draft_text` exactly as sent**: no trimming, quoting, or wrapping. A mismatch is rejected. |
@@ -37,7 +46,7 @@ Never put health, session-note, condition, or evaluation content in any field. N
 
 Re-sending the same `draft_id` with identical content returns it as a duplicate. Changed content while still pending updates the card. Once Cody has decided, a changed draft needs a **new** `draft_id`.
 
-Needs You shows one RVLTN card (client name looked up from `client_id`): **Approve**, **Edit** (his replacement text, new hash), **Hold** (optional note), **Redraft** (Hold with a `REDRAFT:` note). One push when a non-test draft is created: "RVLTN text draft needs approval."
+Needs You shows one RVLTN card (client name looked up from `client_id`, or "Group text to N people" with the names): **Approve and send** (single) or **Approve** (group), **Edit** (his replacement text, new hash), **Hold** (optional note), **Redraft** (Hold with a `REDRAFT:` note). One push when a non-test draft is created: "RVLTN text draft needs approval."
 
 ## 2. `rvltn_appointment_proposed`
 
@@ -79,7 +88,7 @@ If the calendar write fails, nothing is approved: the card stays, shows an error
 
 The response gains a new array, `rvltn_decisions`, next to `social_decisions`. Items stay until acked. Decision ids are 10-digit numbers starting at `6000000001`, a separate range from social (`5000000001+`) and weekly items.
 
-Text draft:
+Group drafts, holds and redrafts (Hermes acts on these):
 
 ```json
 {
@@ -97,8 +106,28 @@ Text draft:
 }
 ```
 
+- `recipient_mode` is `group` or `single`. Items of this type are only emitted for **group** drafts and for **holds** (any mode). Group items carry `client_ids` in place of `client_id`.
 - `decision` is `approve`, `edit` or `hold`. `edit` carries Cody's replacement text and its new hash.
-- **Send only when `decision` is `approve` or `edit`, and only if the SHA-256 of the exact text you are about to send equals `draft_hash`.** For `hold` there is no `draft_text`; `redraft: true` means the note began with `REDRAFT:` and a new draft (new `draft_id`) is wanted.
+- **For a group draft, send only when `decision` is `approve` or `edit`, and only if the SHA-256 of the exact text you are about to send equals `draft_hash`.** For `hold` there is no `draft_text`; `redraft: true` means the note began with `REDRAFT:` and a new draft (new `draft_id`) is wanted.
+- **Never send a single-recipient draft.** Talos does that. Approved single drafts never appear as `approve_rvltn_text`.
+
+Single-recipient outcome (information only, nothing to send):
+
+```json
+{
+  "type": "rvltn_text_result",
+  "decision_id": 6000000009,
+  "draft_id": "TXT-2026-12-05-02",
+  "client_id": "…",
+  "thread_ref": "opaque-thread-ref",
+  "result": "handed_to_gateway",
+  "sent_by": "talos",
+  "sent_at": "…",
+  "decided_at": "…"
+}
+```
+
+`result` is `handed_to_gateway` (the gateway accepted it; delivery is not confirmed) or `not_sent` (with a short `error`). Ack it `done` to clear it. Use it to keep your thread state in step, for example not drafting a duplicate reply.
 
 Appointment:
 
@@ -114,13 +143,14 @@ Appointment:
   "start": "2026-12-08T15:00:00Z",
   "end": "2026-12-08T16:00:00Z",
   "session_type": "recovery",
-  "location": "…",
+  "location_source": "proposal",
   "note": "optional",
   "decided_at": "…"
 }
 ```
 
 - `start` and `end` are the **final** values (UTC, `Z`), after any edit and after defaults.
+- `location_source` says where the location came from: `proposal` (your value), `edited` (Cody changed it), `client_address_on_file` (recovery default) or `none`. The address itself is not returned; Hermes already knows what it proposed, and an on-file address stays in Talos.
 - `applied: true` means the event is already on the calendar. Approved appointments appear here only after the calendar write succeeded. **Do not create a calendar event yourself.** `hold` items carry no times.
 
 ## 4. `decision_ack`
@@ -131,7 +161,7 @@ Same event as today:
 {"type":"decision_ack","decision_id":6000000008,"status":"done","note":"short note, no PII"}
 ```
 
-`status` is `done`, `failed` or `in_progress`. Acking removes the item from `rvltn_decisions` and updates the card's history line (text: "Sent" / "Hermes reported a failure"; appointment: "Hermes confirmed"). Re-sending the same ack is a harmless duplicate. For a text: ack `done` once it is sent, `failed` with a short note if it should not be retried blindly. For an appointment: ack `done` once you have seen it applied.
+`status` is `done`, `failed`, `in_progress` or `skipped`. Acking removes the item from `rvltn_decisions` and updates the card's history line (group text: "Sent" / "Hermes reported a failure"; appointment: "Hermes confirmed"). A single-recipient text's history line comes from Talos's own send result, not from the ack. Re-sending the same ack is a harmless duplicate. For a group text: ack `done` once it is sent, `failed` with a short note if it should not be retried blindly. For an appointment: ack `done` once you have seen it applied.
 
 ## 5. Curls (placeholder key only)
 
@@ -178,6 +208,7 @@ curl -sS -H "X-Ingest-Key: YOUR_INGEST_KEY" -H "Content-Type: application/json" 
 
 - Two tables, `rvltn_text_drafts` and `rvltn_appointments`, with RLS on and access only through the service role.
 - The n8n workflow that applies Cody's decisions (`rvltn-text-decide`, `rvltn-appt-decide`, UI `X-Api-Key` auth) does not save execution data. No request or response bodies are logged.
+- Phone numbers are read inside the database at send time. They never appear in a payload, a push, a log or a Hermes feed.
 - Draft text, snippets and names appear only in the Needs You UI (rendered as plain text, never HTML) and in the decisions feed.
 
 ## 7. Notes for reviewers
@@ -185,3 +216,5 @@ curl -sS -H "X-Ingest-Key: YOUR_INGEST_KEY" -H "Content-Type: application/json" 
 - **Source of truth for upcoming sessions is Google Calendar (`info@`)**, with the Session Creation Sync producing the `sessions` row about a minute later. That is the path reused, so an approved appointment may take about a minute to show on Home.
 - **Duration default** is the existing 60 minutes from the chat scheduling path. No new default was invented.
 - Home's `session_confirmation` / `pending-confirmations` flow is untouched.
+- **Appointment approval refuses a start time in the past.** Approving or editing to a past time returns an error telling Cody to pick a future time or hold. `rvltn_appointment_proposed` already rejected starts more than an hour in the past.
+- **PII filter.** Phone numbers are matched as US-style numbers with any mix of spaces, dots, dashes and parentheses, and `+` international numbers. Long digit runs (invoice or order numbers) are not treated as phones. Rejections name the reason in `rejected[]`.
