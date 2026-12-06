@@ -35,7 +35,7 @@ Never put health, session-note, condition, or evaluation content in any field. N
 | `client_id` | Required for `single`. A client id from `GET /grok-rvltn-clients`. Unknown id is rejected. Not allowed together with `client_ids`. |
 | `recipient_mode` | Optional, `single` (default) or `group`. |
 | `client_ids` | Required for `group`: 2 to 10 distinct client ids. Not allowed for `single`. |
-| `purpose` | Optional, lowercase letters and underscores, max 40 (for example `reply`, `reminder`, `group_update`). Display only. |
+| `purpose` | Optional, lowercase letters and underscores, max 40 (for example `reply`, `reminder`, `group_update`, `day_after_checkin`). Mostly display only. **`day_after_checkin`** is special: for a single-recipient draft where the client has at most one Completed session, Talos appends the first-session Google review request to `draft_text` itself and recomputes the stored hash. Do not add the review link yourself. |
 | `expires_at` | Optional ISO-8601 with offset, must be in the future and within 7 days. Default is 24 hours after creation. After it passes, the card is marked stale and approval needs an explicit "Send anyway". |
 | `thread_ref` | Required. Opaque Google Messages thread reference, max 200. No phone number needed. |
 | `draft_text` | Required, max 1600 chars. Rejected if it contains an email, phone number, or a full client name. |
