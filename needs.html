@@ -223,7 +223,9 @@ function renderROut(c) {
   if (o.send_state === 'failed') {
     pill = '<span class="pill red">Not confirmed sent</span>';
     note = unk ? 'The gateway never confirmed this text. Check Messages on your phone before retrying, or it may send twice.' : 'Not sent: ' + String(o.send_error || 'unknown reason').replace(/^not_sent:\s*/, '');
-    acts = '<button type="button" class="btn primary" data-act="ro-retry"' + da + '>' + (unk ? 'Retry anyway' : 'Retry') + '</button>';
+    const armed = unk && RV[o.draft_id] && RV[o.draft_id].armed;
+    if (armed) note = 'Send this text again? If the first one went out, they get it twice.';
+    acts = '<button type="button" class="btn primary" data-act="ro-retry"' + da + '>' + (armed ? 'Yes, send again' : unk ? 'Retry anyway' : 'Retry') + '</button>' + (armed ? '<button type="button" class="btn ghost" data-act="ro-cancel"' + da + '>Cancel</button>' : '');
   } else if (o.send_state === 'sending') { pill = '<span class="pill amber">Sending…</span>'; }
   else {
     const due = o.send_after && Date.parse(o.send_after) > Date.now() + 90000;
@@ -255,6 +257,13 @@ function rvAct(a, key, card) {
   if (!card) return;
   if (a.indexOf('ro-') === 0) {
     const o = card.o, retry = a === 'ro-retry', unk = /^unknown_outcome/.test(o.send_error || '');
+    if (a === 'ro-cancel') { delete RV[o.draft_id]; return renderAll(); }
+    if (retry && unk) {   /* two taps; the short wait stops a double-tap from confirming itself */
+      const st = RV[o.draft_id] = RV[o.draft_id] || {};
+      if (!st.armed) { st.armed = Date.now(); return renderAll(); }
+      if (Date.now() - st.armed < 800) return;
+    }
+    delete RV[o.draft_id];
     return schedule(key, (retry ? 'Retrying text to ' : 'Sending now to ') + o.client_name, () => api('rvltn-text-decide', { method:'POST', body: JSON.stringify({ draftId:o.draft_id, action: retry ? 'retry' : 'send_now', confirm: retry && unk ? true : undefined }) }).then(rvOk));
   }
   const isT = a.indexOf('rt-') === 0, x = isT ? card.t : card.a, id = isT ? x.draft_id : x.proposal_id, st = RV[id] = RV[id] || {}, note = (st.note || '').trim(), op = a.slice(3);
