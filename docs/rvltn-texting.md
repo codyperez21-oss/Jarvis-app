@@ -52,6 +52,7 @@ Every day at 9:30 AM Miami time a job (`talos_dayafter_generate`) looks at recov
 - **Home card retired.** The generator marks the old Home day-after card for that session done (`resolved_via = needs_you`), so it is never offered twice. Dashboard Data is unchanged.
 - **Push.** One push after the run when new drafts were created: "N check-in texts waiting for your approval".
 - **Expiry.** Drafts expire after 36 hours. Approving a stale one needs "Send anyway".
+- **Bot drafts take over.** The RVLTN bot can draft day-after check-ins itself with `rvltn_text_draft_ready` and `purpose: "day_after_checkin"`. Talos adds the first-session review line on ingest (client has at most one Completed session) and the notes-based generator skips any client that already has a day-after draft from the last 3 days, so a client is never offered two. Once the bot reliably does this, the notes-based generator can be switched off.
 - **Limits.** The draft body is exactly the existing `[CHECKIN_DRAFT]` line. If a session has no such line, no draft is made. Talos does not write the body itself yet.
 
 ## Not in this change
