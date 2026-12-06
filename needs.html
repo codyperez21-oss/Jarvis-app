@@ -62,6 +62,7 @@ function buildCards() {
   (D.batches || []).filter(b => !HIDDEN.has('b:' + b.batch_id) && inBF(b)).forEach(b => cards.push({ type:'batch', key:'b:' + b.batch_id, batch:b, due:Infinity, age:Date.parse(b.created_at) || 0 }));
   (D.social_batches || []).filter(b => !HIDDEN.has('s:' + b.batch_id) && inBF(b)).forEach(b => cards.push({ type:'social', key:'s:' + b.batch_id, batch:b, due:Date.parse(b.expires_at) || Infinity, age:Date.parse(b.created_at) || 0 }));
   (D.rvltn_texts || []).filter(t => !HIDDEN.has('rt:' + t.draft_id) && inBF(t)).forEach(t => cards.push({ type:'rtext', key:'rt:' + t.draft_id, t, due:Infinity, age:Date.parse(t.created_at) || 0 }));
+  (D.rvltn_outbox || []).filter(o => !HIDDEN.has('ro:' + o.draft_id) && inBF(o)).forEach(o => cards.push({ type:'rout', key:'ro:' + o.draft_id, o, due:o.send_state === 'failed' ? 0 : Infinity, age:Date.parse(o.decided_at) || 0 }));
   (D.rvltn_appts || []).filter(a => !HIDDEN.has('ra:' + a.proposal_id) && inBF(a)).forEach(a => cards.push({ type:'rappt', key:'ra:' + a.proposal_id, a, due:Date.parse(a.start_at) || Infinity, age:Date.parse(a.created_at) || 0 }));
   cards.sort((a, b) => (a.due - b.due) || (a.age - b.age));
   return cards;
@@ -205,13 +206,32 @@ const rvIn = 'width:100%;margin-top:8px;min-height:44px;background:var(--raised)
 const rvNote = (id, ph) => '<input type="text" maxlength="500" data-rv="' + esc(id) + '|note" value="' + esc((RV[id] || {}).note || '') + '" placeholder="' + esc(ph) + '" style="' + rvIn + '">';
 function renderRText(c) {
   const t = c.t, k = c.key, st = RV[t.draft_id] || {}, ed = st.editing, da = ' data-key="' + esc(k) + '"';
+  const grp = t.recipient_mode === 'group', stale = !!(t.stale || st.confirm), names = (t.group_names || []);
+  const goLabel = grp ? 'Approve' : (stale ? 'Send anyway' : 'Approve and send');
   const body = ed ? '<textarea data-rv="' + esc(t.draft_id) + '|text" maxlength="1600" style="width:100%;min-height:110px;margin-top:8px;background:var(--raised);color:inherit;border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;font-size:16px">' + esc(st.text != null ? st.text : t.draft_text) + '</textarea>'
     : '<pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.5 \'DM Sans\',sans-serif;background:var(--raised);border-radius:10px;padding:10px 12px;margin-top:8px">' + esc(t.draft_text) + '</pre>';
-  const acts = ed ? '<button type="button" class="btn primary" data-act="rt-save"' + da + '>Approve edited text</button><button type="button" class="btn ghost" data-act="rt-cancel"' + da + '>Cancel</button>'
-    : '<button type="button" class="btn primary" data-act="rt-approve"' + da + '>Approve</button><button type="button" class="btn" data-act="rt-edit"' + da + '>Edit</button><button type="button" class="btn" data-act="rt-hold"' + da + '>Hold</button><button type="button" class="btn" data-act="rt-redraft"' + da + '>Redraft</button>';
+  const acts = ed ? '<button type="button" class="btn primary" data-act="rt-save"' + da + '>' + (grp ? 'Approve edited text' : 'Approve edited text and send') + '</button><button type="button" class="btn ghost" data-act="rt-cancel"' + da + '>Cancel</button>'
+    : '<button type="button" class="btn primary" data-act="rt-approve"' + da + '>' + goLabel + '</button><button type="button" class="btn" data-act="rt-edit"' + da + '>Edit</button><button type="button" class="btn" data-act="rt-hold"' + da + '>Hold</button><button type="button" class="btn" data-act="rt-redraft"' + da + '>Redraft</button>';
   return '<article class="q' + (FOCUS === k ? ' focus' : '') + '" tabindex="0" data-key="' + esc(k) + '"><div class="q-top">' + chip('hermes') + bizTag('rvltn') + '<span class="pill">Approval</span><span class="sp"></span>' + (c.age ? '<span class="pill">' + esc(ago(c.age)) + '</span>' : '') + '</div>' +
-    '<h3 class="q-title">Text reply to ' + esc(t.client_name) + '</h3>' + (t.inbound_preview ? '<div class="q-sub">They wrote: ' + esc(t.inbound_preview) + '</div>' : '') + body +
-    (ed ? '' : rvNote(t.draft_id, 'Note for Hermes (needed for Redraft, optional otherwise)')) + '<div class="q-act" style="margin-top:10px">' + acts + '</div><div class="q-sub">Sends only after you approve here.</div></article>';
+    '<h3 class="q-title">' + (grp ? 'Group text to ' + names.length + ' people' : 'Text reply to ' + esc(t.client_name)) + '</h3>' + (grp && names.length ? '<div class="q-sub">' + esc(names.join(', ')) + '</div>' : '') + (stale ? '<div class="q-sub" style="color:var(--red)">This draft is more than a day old. Check it still fits before you send.</div>' : '') + (t.inbound_preview ? '<div class="q-sub">They wrote: ' + esc(t.inbound_preview) + '</div>' : '') + body +
+    (ed ? '' : rvNote(t.draft_id, 'Note for Hermes (needed for Redraft, optional otherwise)')) + '<div class="q-act" style="margin-top:10px">' + acts + '</div><div class="q-sub">' + (grp ? 'Hermes sends this group text after you approve. Talos does not send group texts itself.' : 'Talos sends this from your phone after you approve. Texts approved between 9 PM and 8 AM wait until 8 AM unless you choose Send now.') + '</div></article>';
+}
+function renderROut(c) {
+  const o = c.o, k = c.key, da = ' data-key="' + esc(k) + '"', unk = /^unknown_outcome/.test(o.send_error || '');
+  let pill, note = '', acts = '';
+  if (o.send_state === 'failed') {
+    pill = '<span class="pill red">Not confirmed sent</span>';
+    note = unk ? 'The gateway never confirmed this text. Check Messages on your phone before retrying, or it may send twice.' : 'Not sent: ' + String(o.send_error || 'unknown reason').replace(/^not_sent:\s*/, '');
+    acts = '<button type="button" class="btn primary" data-act="ro-retry"' + da + '>' + (unk ? 'Retry anyway' : 'Retry') + '</button>';
+  } else if (o.send_state === 'sending') { pill = '<span class="pill amber">Sending…</span>'; }
+  else {
+    const due = o.send_after && Date.parse(o.send_after) > Date.now() + 90000;
+    pill = '<span class="pill amber">' + (due ? 'Queued until ' + esc(etLabel(o.send_after)) : 'Sending within a minute') + '</span>';
+    if (due) { note = 'Held for quiet hours (9 PM to 8 AM).'; acts = '<button type="button" class="btn primary" data-act="ro-sendnow"' + da + '>Send now</button>'; }
+  }
+  return '<article class="q' + (FOCUS === k ? ' focus' : '') + '" tabindex="0" data-key="' + esc(k) + '"><div class="q-top">' + bizTag('rvltn') + pill + '<span class="sp"></span></div>' +
+    '<h3 class="q-title">Text to ' + esc(o.client_name) + '</h3><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.5 \'DM Sans\',sans-serif;background:var(--raised);border-radius:10px;padding:10px 12px;margin-top:8px">' + esc(o.text) + '</pre>' +
+    (note ? '<div class="q-sub"' + (o.send_state === 'failed' ? ' style="color:var(--red)"' : '') + '>' + esc(note) + '</div>' : '') + (acts ? '<div class="q-act" style="margin-top:10px">' + acts + '</div>' : '') + '</article>';
 }
 function renderRAppt(c) {
   const a = c.a, k = c.key, st = RV[a.proposal_id] || {}, ed = st.editing, da = ' data-key="' + esc(k) + '"', id = esc(a.proposal_id);
@@ -232,13 +252,17 @@ function renderRAppt(c) {
 }
 function rvAct(a, key, card) {
   if (!card) return;
+  if (a.indexOf('ro-') === 0) {
+    const o = card.o, retry = a === 'ro-retry', unk = /^unknown_outcome/.test(o.send_error || '');
+    return schedule(key, (retry ? 'Retrying text to ' : 'Sending now to ') + o.client_name, () => api('rvltn-text-decide', { method:'POST', body: JSON.stringify({ draftId:o.draft_id, action: retry ? 'retry' : 'send_now', confirm: retry && unk ? true : undefined }) }).then(rvOk));
+  }
   const isT = a.indexOf('rt-') === 0, x = isT ? card.t : card.a, id = isT ? x.draft_id : x.proposal_id, st = RV[id] = RV[id] || {}, note = (st.note || '').trim(), op = a.slice(3);
   if (op === 'edit') { st.editing = true; if (isT) st.text = x.draft_text; return renderAll(); }
   if (op === 'cancel') { delete RV[id]; return renderAll(); }
   let body, label;
   if (isT) {
-    if (op === 'save') { const t = (st.text || '').trim(); if (!t) return toast('Edited text can’t be empty.'); body = { draftId:id, action:'edit', text:t, note:note || null, seen:x.draft_hash }; label = 'Approved text to ' + x.client_name; }
-    else if (op === 'approve') { body = { draftId:id, action:'approve', note:note || null, seen:x.draft_hash }; label = 'Approved text to ' + x.client_name; }
+    if (op === 'save') { const t = (st.text || '').trim(); if (!t) return toast('Edited text can’t be empty.'); body = { draftId:id, action:'edit', text:t, note:note || null, seen:x.draft_hash, confirm:(x.stale || st.confirm) ? true : undefined }; label = 'Approved text to ' + x.client_name; }
+    else if (op === 'approve') { body = { draftId:id, action:'approve', note:note || null, seen:x.draft_hash, confirm:(x.stale || st.confirm) ? true : undefined }; label = (x.recipient_mode === 'group' ? 'Approved group text' : 'Sending text to ' + x.client_name); }
   } else {
     if (op === 'save') {
       const s = etToIso(st.start || etInput(x.start_at)), en = (st.end != null ? st.end : etInput(x.end_at)) ? etToIso(st.end != null ? st.end : etInput(x.end_at)) : null, ty = st.type != null ? st.type : (x.session_type || '');
@@ -252,12 +276,19 @@ function rvAct(a, key, card) {
     label = (op === 'redraft' ? 'Redraft requested' : 'Held') + (isT ? ' text' : ' appointment');
   }
   if (!body) return;
-  schedule(key, label, () => api(isT ? 'rvltn-text-decide' : 'rvltn-appt-decide', { method:'POST', body: JSON.stringify(body) }).then(r => { delete RV[id]; return r; }));
+  schedule(key, label, () => api(isT ? 'rvltn-text-decide' : 'rvltn-appt-decide', { method:'POST', body: JSON.stringify(body) }).then(r => { if (r && r.ok === false) { if (r.stale) st.confirm = true; return rvOk(r); } delete RV[id]; return r; }));
 }
+function rvOk(r) { if (r && r.ok === false) throw new Error(r.error || 'not saved'); return r; }
 function rvRecent(r) {
   const t = r.kind === 'text', d = r.decision, ak = r.ack_status;
   let label, cls = 'amber';
   if (d === 'hold') { label = r.status === 'redraft' ? 'Redraft requested' : 'Held'; cls = ''; }
+  else if (t && r.recipient_mode === 'single' && r.send_state) {
+    if (r.send_state === 'sent') { label = 'Handed to gateway'; cls = 'green'; }
+    else if (r.send_state === 'failed') { label = /^unknown_outcome/.test(r.send_error || '') ? 'Not confirmed sent' : 'Not sent'; cls = 'red'; }
+    else if (r.send_state === 'sending') label = 'Sending';
+    else label = 'Queued';
+  }
   else if (ak === 'done') { label = t ? 'Sent' : 'Hermes confirmed'; cls = 'green'; }
   else if (ak === 'failed') { label = 'Hermes reported a failure'; cls = 'red'; }
   else if (ak === 'skipped') { label = 'Skipped by Hermes'; cls = ''; }
@@ -265,7 +296,7 @@ function rvRecent(r) {
   else if (r.wait === 'waiting') { label = 'Waiting on Hermes: not picked up'; cls = 'red'; }
   else label = t ? 'Waiting for Hermes to send' : 'On your schedule';
   if (!t && d !== 'hold' && ak !== 'failed' && ak !== 'skipped' && !r.wait) cls = 'green';
-  return '<div class="rec"><div class="t">' + esc(t ? 'Text to ' + r.client_name : 'Appointment for ' + r.client_name + (r.start_at ? ' · ' + etLabel(r.start_at) : '')) + '</div><div class="m">' + chip('hermes') + bizTag('rvltn') + '<span class="pill ' + cls + '">' + esc(label) + '</span></div>' + (r.ack_note ? '<div class="stline">' + esc(r.ack_note) + '</div>' : '') + '</div>';
+  return '<div class="rec"><div class="t">' + esc(t ? 'Text to ' + r.client_name : 'Appointment for ' + r.client_name + (r.start_at ? ' · ' + etLabel(r.start_at) : '')) + '</div><div class="m">' + (t && r.recipient_mode === 'single' ? '' : chip('hermes')) + bizTag('rvltn') + '<span class="pill ' + cls + '">' + esc(label) + '</span></div>' + (r.ack_note ? '<div class="stline">' + esc(r.ack_note) + '</div>' : '') + '</div>';
 }
 function decisionText(r) {
   const d = r.decision; if (d === 'approve') return 'Approved'; if (d === 'changes') return 'Changes requested'; if (d === 'dismiss') return 'Dismissed'; if (d === 'other') return 'Your answer';
@@ -286,6 +317,7 @@ function counts() {
   const c = { all: 0 }; const add = b => { b = b || 'rvltn'; c[b] = (c[b] || 0) + 1; c.all++; };
   (D.items || []).filter(i => !HIDDEN.has(ikey(i))).forEach(i => add(i.business)); (D.batches || []).filter(b => !HIDDEN.has('b:' + b.batch_id)).forEach(b => add(b.business)); (D.social_batches || []).filter(b => !HIDDEN.has('s:' + b.batch_id)).forEach(b => add('social'));
   (D.rvltn_texts || []).filter(t => !HIDDEN.has('rt:' + t.draft_id)).forEach(() => add('rvltn')); (D.rvltn_appts || []).filter(a => !HIDDEN.has('ra:' + a.proposal_id)).forEach(() => add('rvltn'));
+  (D.rvltn_outbox || []).filter(o => !HIDDEN.has('ro:' + o.draft_id) && o.send_state !== 'sending').forEach(() => add('rvltn'));
   return c;
 }
 function renderChips() {
@@ -312,7 +344,7 @@ function renderAll() {
     $('#subtitle').textContent = n ? n + (n === 1 ? ' thing is' : ' things are') + ' waiting on you' + (BF !== 'all' ? ' in ' + BIZ[BF].name : '') : 'Nothing waiting';
     if (CARDS.length) {
       h += '<div class="hint touch">Swipe right to approve, left to request changes.</div><div class="hint keys">J / K move · A approve · C changes · 1–4 options · E expand · U undo</div>';
-      h += CARDS.map(c => c.type === 'group' ? renderGroup(c) : c.type === 'batch' ? renderBatch(c) : c.type === 'social' ? renderSocial(c) : c.type === 'rtext' ? renderRText(c) : c.type === 'rappt' ? renderRAppt(c) : renderItem(c)).join('');
+      h += CARDS.map(c => c.type === 'group' ? renderGroup(c) : c.type === 'batch' ? renderBatch(c) : c.type === 'social' ? renderSocial(c) : c.type === 'rtext' ? renderRText(c) : c.type === 'rappt' ? renderRAppt(c) : c.type === 'rout' ? renderROut(c) : renderItem(c)).join('');
     } else {
       const nx = D.next_scheduled;
       h += '<div class="empty"><h2>' + (BF === 'all' ? 'You’re all caught up' : 'Nothing waiting here') + '</h2><p>' + (BF !== 'all' ? 'No open items for ' + esc(BIZ[BF].name) + '.' : nx ? 'Next up: ' + esc(nx.label) + ' · ' + esc(nx.source === 'talos' ? 'Schedule' : botName(nx.source)) + ', ' + esc(new Date(nx.at).toLocaleString('en-US', { weekday:'short', hour:'numeric', minute:'2-digit' })) : 'Nothing is scheduled yet.') + '</p></div>';
@@ -371,7 +403,7 @@ function openNote(key, mode) { NOTE = { key, mode }; renderAll(); }
 function act(a, key, el) {
   const card = CARDS.find(c => c.key === key);
   if (a.indexOf('soc-') === 0) return socAct(a, key, el, card);
-  if (a.indexOf('rt-') === 0 || a.indexOf('ra-') === 0) return rvAct(a, key, card);
+  if (a.indexOf('rt-') === 0 || a.indexOf('ra-') === 0 || a.indexOf('ro-') === 0) return rvAct(a, key, card);
   if (a === 'approve-group') return approveGroup(card);
   if (a === 'expand') { EXPANDED[key] = !EXPANDED[key]; return renderAll(); }
   if (a === 'approve-batch') { if (!EXPANDED[key]) return toast('Open the emails first so you can read them.'); return batchDecide(card.batch, 'approve'); }
@@ -430,11 +462,11 @@ document.addEventListener('keydown', e => {
   if (k === 'j' || k === 'k') { idx = Math.max(0, Math.min(CARDS.length - 1, idx + (k === 'j' ? 1 : -1))); FOCUS = CARDS[idx] && CARDS[idx].key; renderAll(); const el = document.querySelector('.q.focus'); if (el) el.scrollIntoView({ block:'center', behavior:'smooth' }); return; }
   if (k === 'u' || k === 'z') return undo();
   if (!c) return;
-  if (c.type === 'rtext' || c.type === 'rappt') return;
+  if (c.type === 'rtext' || c.type === 'rappt' || c.type === 'rout') return;
   if (k === 'e' && c.type !== 'item') return act('expand', c.key);
   if (c.type === 'group') { if (k === 'a') approveGroup(c); return; }
   if (c.type === 'batch') { if (k === 'a') act('approve-batch', c.key); return; }
-  if (c.type === 'social' || c.type === 'rtext' || c.type === 'rappt') return;
+  if (c.type === 'social' || c.type === 'rtext' || c.type === 'rappt' || c.type === 'rout') return;
   const it = c.item;
   if (k === 'a' && it.kind === 'approve') act('approve', c.key);
   else if (k === 'c' && it.kind === 'approve') act('changes', c.key);
