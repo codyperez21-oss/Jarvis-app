@@ -175,7 +175,7 @@ function socAct(a, key, el, card) {
   if (a === 'soc-reject') return socDecide(b, 'reject', note);
 }
 function socRecent(b) {
-  const L = { approved:'Sent to Pheme', in_progress:'Posting', done:'Done', failed:'Failed', held:'Held', redraft:'Redraft requested', rejected:'Skipped', expired:'Expired' };
+  const L = { approved:'Sent to Pheme', in_progress:'Posting', done:'Done', failed:'Failed', held:'Held', redraft:'Redraft requested', rejected:'Skipped', skipped:'Skipped by Pheme', expired:'Expired' };
   const cls = b.status === 'done' ? 'green' : (b.status === 'failed' || b.status === 'expired') ? 'red' : 'amber';
   const lines = (b.approved > 0 || b.status === 'done') ? (b.items || []).map(x => {
     let s;
@@ -260,8 +260,11 @@ function rvRecent(r) {
   if (d === 'hold') { label = r.status === 'redraft' ? 'Redraft requested' : 'Held'; cls = ''; }
   else if (ak === 'done') { label = t ? 'Sent' : 'Hermes confirmed'; cls = 'green'; }
   else if (ak === 'failed') { label = 'Hermes reported a failure'; cls = 'red'; }
+  else if (ak === 'skipped') { label = 'Skipped by Hermes'; cls = ''; }
+  else if (r.wait === 'stuck') { label = 'Stuck: in progress over 24 hours'; cls = 'red'; }
+  else if (r.wait === 'waiting') { label = 'Waiting on Hermes: not picked up'; cls = 'red'; }
   else label = t ? 'Waiting for Hermes to send' : 'On your schedule';
-  if (!t && d !== 'hold' && ak !== 'failed') cls = 'green';
+  if (!t && d !== 'hold' && ak !== 'failed' && ak !== 'skipped' && !r.wait) cls = 'green';
   return '<div class="rec"><div class="t">' + esc(t ? 'Text to ' + r.client_name : 'Appointment for ' + r.client_name + (r.start_at ? ' · ' + etLabel(r.start_at) : '')) + '</div><div class="m">' + chip('hermes') + bizTag('rvltn') + '<span class="pill ' + cls + '">' + esc(label) + '</span></div>' + (r.ack_note ? '<div class="stline">' + esc(r.ack_note) + '</div>' : '') + '</div>';
 }
 function decisionText(r) {
@@ -271,6 +274,7 @@ function decisionText(r) {
 function statusPill(r) {
   if (r.decision === 'dismiss') return '<span class="pill">Dismissed</span>';
   if (r.status === 'done') return '<span class="pill green">Done</span>';
+  if (r.status === 'skipped') return '<span class="pill">Skipped by ' + esc(botName(r.source)) + '</span>';
   if (r.status === 'in_progress') return '<span class="pill amber">In progress</span>';
   return '<span class="pill amber">Sent to ' + esc(botName(r.source)) + '</span>';
 }

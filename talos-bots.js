@@ -4,8 +4,8 @@
 (function () {
   'use strict';
   var BASE = 'https://affable-chachalaca.pikapod.net/webhook/';
-  var BOTS = ['hermes', 'pheme', 'endeavour', 'apollo', 'tyche', 'claude'];
-  var LABEL = { hermes: 'Hermes', pheme: 'Pheme', endeavour: 'Endeavour', apollo: 'Apollo', tyche: 'Tyche', claude: 'Claude' };
+  var BOTS = ['hermes', 'rvltn', 'chiron', 'pheme', 'endeavour', 'apollo', 'tyche', 'claude'];
+  var LABEL = { hermes: 'Hermes', rvltn: 'RVLTN', chiron: 'Chiron', pheme: 'Pheme', endeavour: 'Endeavour', apollo: 'Apollo', tyche: 'Tyche', claude: 'Claude' };
   var WORD = { queued: 'Queued', relayed: 'Relayed', in_progress: 'Working', done: 'Done', failed: 'Failed', needs_cody: 'Needs you' };
   var SEEN = 'talosBotSeen', pending = null;
 
