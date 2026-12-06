@@ -46,7 +46,7 @@ Single-recipient outcomes appear as `rvltn_text_result` (information only). Grou
 
 ## Day-after check-ins (T2)
 
-Every day at 9:30 AM Miami time a job (`talos_dayafter_generate`) looks at recovery sessions marked Completed yesterday or the day before whose notes carry a `[CHECKIN_DRAFT]` line (written by whatever logs the session notes; that writer is outside n8n). For each one with a phone number on file it creates a normal single-recipient draft (`purpose = day_after_checkin`, id `dayafter-<session id>`, so it can never be created twice). It then shows up in Needs You as a "Check-in text" card and sends through the same path as every other approved text.
+Every day at 10:15 AM Miami time a job (`talos_dayafter_generate`) looks at recovery sessions marked Completed yesterday or the day before whose notes carry a `[CHECKIN_DRAFT]` line (written by the "Recovery Client Reminder Scheduler" day-after scan, which runs at 6:00 AM and 10:00 AM; the generator runs after it on purpose). For each one with a phone number on file it creates a normal single-recipient draft (`purpose = day_after_checkin`, id `dayafter-<session id>`, so it can never be created twice). It then shows up in Needs You as a "Check-in text" card and sends through the same path as every other approved text.
 
 - **First-session review line.** If the session is the client's first Completed session of any type, the draft ends with a Google review request and the review link. Cody can edit the wording on the card before approving.
 - **Home card retired.** The generator marks the old Home day-after card for that session done (`resolved_via = needs_you`), so it is never offered twice. Dashboard Data is unchanged.
@@ -55,8 +55,23 @@ Every day at 9:30 AM Miami time a job (`talos_dayafter_generate`) looks at recov
 - **Bot drafts take over.** The RVLTN bot can draft day-after check-ins itself with `rvltn_text_draft_ready` and `purpose: "day_after_checkin"`. Talos adds the first-session review line on ingest (client has at most one Completed session) and the notes-based generator skips any client that already has a day-after draft from the last 3 days, so a client is never offered two. Once the bot reliably does this, the notes-based generator can be switched off.
 - **Limits.** The draft body is exactly the existing `[CHECKIN_DRAFT]` line. If a session has no such line, no draft is made. Talos does not write the body itself yet.
 
+## Home text cards (T3)
+
+Home no longer sends any client text. The button on the five Home text cards (day-after check-in, recovery reach-out, session confirmation, holiday, custom) now reads **Review in Needs You**. It calls `rvltn-text-compose` with only the card id, the action and the displayed text. The server (`talos_rvltn_text_compose`) finds the client from the card itself (session or client id), reads the phone from the clients table, and files a normal single-recipient draft:
+
+- id `home-<card id>`, so a double tap cannot file it twice; `thread_ref = talos-home`; `purpose` = the card type.
+- Text comes from the card's stored `draft_message`; the browser text is used only if the card has none. A day-after card rebuilds its text from the session's `[CHECKIN_DRAFT]` line and adds the first-session review line, the same as the generator.
+- The card is marked done (`resolved_via = needs_you`). From there Approve sends through the one send path: hash check, quiet hours, expiry, ledger, delivery tracking.
+- Session confirmations expire at the session time, others after 36 hours.
+- Errors shown on the card: no phone on file, card not tied to a client, already handled, bad text.
+
+The old browser-supplied `sendText` branch in `dashboard-action` is no longer called by any page. It can be removed in n8n now.
+
+**Why this happened.** On Dec 6 a day-after text was sent from the old Home button. The gateway accepted it and reported Pending, and the card faded as if it had sent. The Home path had no draft, no hash, no ledger row tied to the card, and nothing that surfaced a message the gateway never delivered. Routing every client text through Needs You closes that path. The generator also ran at 9:30 AM, before the 10:00 AM writer of the check-in lines, so no draft existed to approve; it now runs at 10:15 AM.
+
 ## Not in this change
 
-- Moving the other Home text cards (recovery reach-out, session confirmation, custom, holiday) onto this queue (T3).
-- Delivery receipts. Needs a gateway test text to learn what the gateway reports.
+- Showing "Pending, not confirmed delivered" on a Needs You card when the gateway never delivers, and a push for it. The delivery checker already records `delivery_state` and alerts; surfacing it on the draft card is the next change.
+- Delivery receipts for automations that do not use drafts (reminders).
 - A push when a draft fails before reaching the gateway (no phone on file, hash mismatch). The card shows it in Needs You. Push for those arrives with the `bot_alert` work.
+- Removing the unused `sendText` branch in `dashboard-action` (n8n, not in this repo).
