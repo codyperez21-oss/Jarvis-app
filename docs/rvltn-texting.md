@@ -87,3 +87,7 @@ The old browser-supplied `sendText` branch in `dashboard-action` is no longer ca
 ## Withdrawing a pending draft
 
 Hermes can pull back a draft that is still pending with `card_withdrawn` (see `docs/grok-rvltn-text-approvals.md` section 1b). Internally the draft gets `status = skipped` plus `withdrawn_at`, `withdraw_reason` and `withdrawn_by`, which keeps the status inside the existing vocabulary. Withdrawn drafts never appear in Needs You or on the decisions feed, and History shows them as "Withdrawn".
+
+## Home one-tap send
+
+The Home "Send text" button files the draft (`rvltn-text-compose`) and immediately approves it (`rvltn-text-decide`, action `approve`), so one tap sends through the same checked path as Needs You. Home still never talks to the gateway. Outside 8 AM to 9 PM ET the text is queued and the card says when it will go; use "Send now" in Needs You to override. The old two-step "Review in Needs You" flow is gone.
