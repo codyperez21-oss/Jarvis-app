@@ -55,6 +55,15 @@ Every day at 10:15 AM Miami time a job (`talos_dayafter_generate`) looks at reco
 - **Bot drafts take over.** The RVLTN bot can draft day-after check-ins itself with `rvltn_text_draft_ready` and `purpose: "day_after_checkin"`. Talos adds the first-session review line on ingest (client has at most one Completed session) and the notes-based generator skips any client that already has a day-after draft from the last 3 days, so a client is never offered two. Once the bot reliably does this, the notes-based generator can be switched off.
 - **Limits.** The draft body is exactly the existing `[CHECKIN_DRAFT]` line. If a session has no such line, no draft is made. Talos does not write the body itself yet.
 
+## Delivery visibility
+
+"Sent" means the gateway accepted the text. It does not mean the phone sent it. A separate n8n job ("SMS delivery check", every 5 minutes) asks the gateway for each message's state and stores it on the `sms_send_log` row (`Pending`, `Processed`, `Sent`, `Delivered`, `Failed`). Draft sends are tied to that row by `draft_id`.
+
+- **Needs You.** A single-recipient draft that was handed to the gateway but is still `Pending` or `Processed` after 5 minutes, or reported `Failed`, shows as a card: "Pending, not confirmed delivered" (amber) or "Delivery failed" (red). It stays until the gateway reports `Sent` or `Delivered`, or Cody taps **I checked, dismiss** (`rvltn-delivery-ack`, stores `delivery_dismissed_at`). Cards are shown for 3 days.
+- **History.** The Recent list says Delivered, Sent from your phone, Delivery failed, or "Handed to gateway, not confirmed delivered".
+- **Push.** The delivery check already pushes "Text not delivered" once per message when it stays pending 5 minutes or fails. New: a draft that fails before or at the gateway (no phone on file, hash mismatch, gateway unreachable, unknown outcome) pushes "Text not sent. Open Needs You to see why." once per draft (`talos_rvltn_fail_alerts`, checked every minute, marked with `fail_alerted_at`).
+- **Hermes.** `rvltn_text_result` carries `delivery_state`.
+
 ## Home text cards (T3)
 
 Home no longer sends any client text. The button on the five Home text cards (day-after check-in, recovery reach-out, session confirmation, holiday, custom) now reads **Review in Needs You**. It calls `rvltn-text-compose` with only the card id, the action and the displayed text. The server (`talos_rvltn_text_compose`) finds the client from the card itself (session or client id), reads the phone from the clients table, and files a normal single-recipient draft:
@@ -71,7 +80,6 @@ The old browser-supplied `sendText` branch in `dashboard-action` is no longer ca
 
 ## Not in this change
 
-- Showing "Pending, not confirmed delivered" on a Needs You card when the gateway never delivers, and a push for it. The delivery checker already records `delivery_state` and alerts; surfacing it on the draft card is the next change.
 - Delivery receipts for automations that do not use drafts (reminders).
 - A push when a draft fails before reaching the gateway (no phone on file, hash mismatch). The card shows it in Needs You. Push for those arrives with the `bot_alert` work.
 - Removing the unused `sendText` branch in `dashboard-action` (n8n, not in this repo).

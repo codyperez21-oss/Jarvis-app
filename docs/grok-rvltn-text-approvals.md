@@ -121,13 +121,14 @@ Single-recipient outcome (information only, nothing to send):
   "client_id": "…",
   "thread_ref": "opaque-thread-ref",
   "result": "handed_to_gateway",
+  "delivery_state": "Pending",
   "sent_by": "talos",
   "sent_at": "…",
   "decided_at": "…"
 }
 ```
 
-`result` is `handed_to_gateway` (the gateway accepted it; delivery is not confirmed) or `not_sent` (with a short `error`). Ack it `done` to clear it. Use it to keep your thread state in step, for example not drafting a duplicate reply.
+`result` is `handed_to_gateway` (the gateway accepted it; delivery is not confirmed) or `not_sent` (with a short `error`). `delivery_state` is the gateway's latest report for that draft: `Pending`, `Processed`, `Sent` (sent from the phone), `Delivered` or `Failed`. It is absent until the delivery check has run (every 5 minutes). Treat anything other than `Sent` or `Delivered` as not confirmed; the card in Needs You warns Cody after 5 minutes. Ack it `done` to clear it. Use it to keep your thread state in step, for example not drafting a duplicate reply.
 
 Appointment:
 

@@ -62,7 +62,7 @@ function buildCards() {
   (D.batches || []).filter(b => !HIDDEN.has('b:' + b.batch_id) && inBF(b)).forEach(b => cards.push({ type:'batch', key:'b:' + b.batch_id, batch:b, due:Infinity, age:Date.parse(b.created_at) || 0 }));
   (D.social_batches || []).filter(b => !HIDDEN.has('s:' + b.batch_id) && inBF(b)).forEach(b => cards.push({ type:'social', key:'s:' + b.batch_id, batch:b, due:Date.parse(b.expires_at) || Infinity, age:Date.parse(b.created_at) || 0 }));
   (D.rvltn_texts || []).filter(t => !HIDDEN.has('rt:' + t.draft_id) && inBF(t)).forEach(t => cards.push({ type:'rtext', key:'rt:' + t.draft_id, t, due:Infinity, age:Date.parse(t.created_at) || 0 }));
-  (D.rvltn_outbox || []).filter(o => !HIDDEN.has('ro:' + o.draft_id) && inBF(o)).forEach(o => cards.push({ type:'rout', key:'ro:' + o.draft_id, o, due:o.send_state === 'failed' ? 0 : Infinity, age:Date.parse(o.decided_at) || 0 }));
+  (D.rvltn_outbox || []).filter(o => !HIDDEN.has('ro:' + o.draft_id) && inBF(o)).forEach(o => cards.push({ type:'rout', key:'ro:' + o.draft_id, o, due:(o.send_state === 'failed' || o.send_state === 'sent') ? 0 : Infinity, age:Date.parse(o.decided_at) || 0 }));
   (D.rvltn_appts || []).filter(a => !HIDDEN.has('ra:' + a.proposal_id) && inBF(a)).forEach(a => cards.push({ type:'rappt', key:'ra:' + a.proposal_id, a, due:Date.parse(a.start_at) || Infinity, age:Date.parse(a.created_at) || 0 }));
   cards.sort((a, b) => (a.due - b.due) || (a.age - b.age));
   return cards;
@@ -226,6 +226,11 @@ function renderROut(c) {
     const armed = unk && RV[o.draft_id] && RV[o.draft_id].armed;
     if (armed) note = 'Send this text again? If the first one went out, they get it twice.';
     acts = '<button type="button" class="btn primary" data-act="ro-retry"' + da + '>' + (armed ? 'Yes, send again' : unk ? 'Retry anyway' : 'Retry') + '</button>' + (armed ? '<button type="button" class="btn ghost" data-act="ro-cancel"' + da + '>Cancel</button>' : '');
+  } else if (o.send_state === 'sent') {
+    const bad = o.delivery_state === 'Failed';
+    pill = '<span class="pill ' + (bad ? 'red' : 'amber') + '">' + (bad ? 'Delivery failed' : 'Pending, not confirmed delivered') + '</span>';
+    note = (bad ? 'The gateway reports this text failed to send. ' : 'The gateway accepted this text' + (o.sent_at ? ' at ' + etLabel(o.sent_at) : '') + ' but has not delivered it. ') + 'Check the SMS Gateway app on your phone is online, and check your Messages thread before sending by hand so they do not get it twice.';
+    acts = '<button type="button" class="btn primary" data-act="ro-ack"' + da + '>I checked, dismiss</button>';
   } else if (o.send_state === 'sending') { pill = '<span class="pill amber">Sending…</span>'; }
   else {
     const due = o.send_after && Date.parse(o.send_after) > Date.now() + 90000;
@@ -234,7 +239,7 @@ function renderROut(c) {
   }
   return '<article class="q' + (FOCUS === k ? ' focus' : '') + '" tabindex="0" data-key="' + esc(k) + '"><div class="q-top">' + bizTag('rvltn') + pill + '<span class="sp"></span></div>' +
     '<h3 class="q-title">Text to ' + esc(o.client_name) + '</h3><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.5 \'DM Sans\',sans-serif;background:var(--raised);border-radius:10px;padding:10px 12px;margin-top:8px">' + esc(o.text) + '</pre>' +
-    (note ? '<div class="q-sub"' + (o.send_state === 'failed' ? ' style="color:var(--red)"' : '') + '>' + esc(note) + '</div>' : '') + (acts ? '<div class="q-act" style="margin-top:10px">' + acts + '</div>' : '') + '</article>';
+    (note ? '<div class="q-sub"' + (o.send_state === 'failed' || o.delivery_state === 'Failed' ? ' style="color:var(--red)"' : '') + '>' + esc(note) + '</div>' : '') + (acts ? '<div class="q-act" style="margin-top:10px">' + acts + '</div>' : '') + '</article>';
 }
 function renderRAppt(c) {
   const a = c.a, k = c.key, st = RV[a.proposal_id] || {}, ed = st.editing, da = ' data-key="' + esc(k) + '"', id = esc(a.proposal_id);
@@ -258,6 +263,7 @@ function rvAct(a, key, card) {
   if (a.indexOf('ro-') === 0) {
     const o = card.o, retry = a === 'ro-retry', unk = /^unknown_outcome/.test(o.send_error || '');
     if (a === 'ro-cancel') { delete RV[o.draft_id]; return renderAll(); }
+    if (a === 'ro-ack') return schedule(key, 'Dismissed delivery warning for ' + o.client_name, () => api('rvltn-delivery-ack', { method:'POST', body: JSON.stringify({ draftId:o.draft_id }) }).then(rvOk));
     if (retry && unk) {   /* two taps; the short wait stops a double-tap from confirming itself */
       const st = RV[o.draft_id] = RV[o.draft_id] || {};
       if (!st.armed) { st.armed = Date.now(); return renderAll(); }
@@ -294,7 +300,13 @@ function rvRecent(r) {
   let label, cls = 'amber';
   if (d === 'hold') { label = r.status === 'redraft' ? 'Redraft requested' : 'Held'; cls = ''; }
   else if (t && r.recipient_mode === 'single' && r.send_state) {
-    if (r.send_state === 'sent') { label = 'Handed to gateway'; cls = 'green'; }
+    if (r.send_state === 'sent') {
+      const ds = r.delivery_state;
+      if (ds === 'Delivered') { label = 'Delivered'; cls = 'green'; }
+      else if (ds === 'Sent') { label = 'Sent from your phone'; cls = 'green'; }
+      else if (ds === 'Failed') { label = 'Delivery failed'; cls = 'red'; }
+      else { label = 'Handed to gateway, not confirmed delivered'; cls = 'amber'; }
+    }
     else if (r.send_state === 'failed') { label = /^unknown_outcome/.test(r.send_error || '') ? 'Not confirmed sent' : 'Not sent'; cls = 'red'; }
     else if (r.send_state === 'sending') label = 'Sending';
     else label = 'Queued';

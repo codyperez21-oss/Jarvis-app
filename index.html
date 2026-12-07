@@ -435,11 +435,16 @@ const COMPOSE_ERRORS = {
 };
 // Home never sends a client text itself. It files the text as a draft in Needs You,
 // where Approve sends it through the one send path (hash check, quiet hours, ledger, delivery tracking).
+function showHomeNote(card, msg) {
+  let note = card.querySelector('.send-note');
+  if (!note) { note = document.createElement('div'); note.className = 'send-note'; note.style.cssText = 'color:#e5484d;font-size:12px;margin-top:8px;'; card.appendChild(note); }
+  note.textContent = msg;
+}
 async function handleSendText(doneAction, itemId, btnEl) {
   const item = (window.currentFocusItems || []).find(i => i.id === itemId && i.phone && i.draftMessage);
-  if (!item) { btnEl.textContent = 'Missing text'; return; }
   const card = btnEl.closest('.focus-card');
   const label = btnEl.textContent;
+  if (!item) { showHomeNote(card, 'This card has no phone or message to file. Text them yourself, then tap Done.'); return; }
   card.querySelectorAll('.focus-btn').forEach(b => b.disabled = true);
   btnEl.textContent = 'Filing\u2026';
   try {
@@ -458,9 +463,7 @@ async function handleSendText(doneAction, itemId, btnEl) {
   } catch (err) {
     card.querySelectorAll('.focus-btn').forEach(b => b.disabled = false);
     btnEl.textContent = label;
-    let note = card.querySelector('.send-note');
-    if (!note) { note = document.createElement('div'); note.className = 'send-note'; note.style.cssText = 'color:#e5484d;font-size:12px;margin-top:8px;'; card.appendChild(note); }
-    note.textContent = "Not filed: " + err.message;
+    showHomeNote(card, "Not filed: " + err.message);
   }
 }
 
@@ -610,10 +613,10 @@ async function loadDashboard() {
               <div class="focus-actions">
                 <button class="focus-btn done" onclick="selectDraft(this)">Select Text</button>
                 ${item.actionType === 'recovery_reachout' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('recovery_done', '${item.id}', this)">Review in Needs You</button><button class="focus-btn done" onclick="handleAction('recovery_done', '${item.id}', this)">Done</button>` : `<button class="focus-btn done" onclick="handleAction('recovery_done', '${item.id}', this)">Done</button>`) : ''}
-                ${item.actionType === 'session_confirmation' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('session_confirmation_done', '${item.id}', this)">Review in Needs You</button><button class="focus-btn done" onclick="handleAction('session_confirmation_done', '${item.id}', this)">Done</button>` : `<button class="focus-btn done" onclick="handleAction('session_confirmation_done', '${item.id}', this)">Sent</button>`) : ''}
+                ${item.actionType === 'session_confirmation' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('session_confirmation_done', '${item.id}', this)">Review in Needs You</button><button class="focus-btn done" onclick="handleAction('session_confirmation_done', '${item.id}', this)">Done</button>` : `<button class="focus-btn done" onclick="handleAction('session_confirmation_done', '${item.id}', this)">Mark done</button>`) : ''}
                 ${item.actionType === 'custom_text' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('custom_text_done', '${item.id}', this)">Review in Needs You</button><button class="focus-btn done" onclick="handleAction('custom_text_done', '${item.id}', this)">Done</button>` : '') : ''}
                 ${item.actionType === 'holiday_text' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('holiday_text_done', '${item.id}', this)">Review in Needs You</button><button class="focus-btn done" onclick="handleAction('holiday_text_done', '${item.id}', this)">Done</button>` : '') : ''}
-                ${item.actionType === 'day_after_checkin' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('day_after_checkin_done', '${item.id}', this)">Review in Needs You</button><button class="focus-btn done" onclick="handleAction('day_after_checkin_done', '${item.id}', this)">Done</button>` : `<button class="focus-btn done" onclick="handleAction('day_after_checkin_done', '${item.id}', this)">Sent</button>`) : ''}
+                ${item.actionType === 'day_after_checkin' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('day_after_checkin_done', '${item.id}', this)">Review in Needs You</button><button class="focus-btn done" onclick="handleAction('day_after_checkin_done', '${item.id}', this)">Done</button>` : `<button class="focus-btn done" onclick="handleAction('day_after_checkin_done', '${item.id}', this)">Mark done</button>`) : ''}
                 <button class="focus-btn snooze" onclick="handleAction('${snoozeActionFor(item.actionType)}', '${item.id}', this)">Snooze</button>
               </div>
             ` : `
