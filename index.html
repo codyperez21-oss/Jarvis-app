@@ -433,37 +433,53 @@ const COMPOSE_ERRORS = {
   bad_text: 'The message text is empty or too long',
   not_a_text_card: 'Not a text card'
 };
-// Home never sends a client text itself. It files the text as a draft in Needs You,
-// where Approve sends it through the one send path (hash check, quiet hours, ledger, delivery tracking).
-function showHomeNote(card, msg) {
+// One tap on Home: file the draft, then approve it through the same checked send path Needs You uses
+// (hash check, quiet hours, ledger, delivery tracking). Home never talks to the gateway itself.
+const DECIDE_URL = "https://affable-chachalaca.pikapod.net/webhook/rvltn-text-decide";
+function showHomeNote(card, msg, ok) {
   let note = card.querySelector('.send-note');
-  if (!note) { note = document.createElement('div'); note.className = 'send-note'; note.style.cssText = 'color:#e5484d;font-size:12px;margin-top:8px;'; card.appendChild(note); }
+  if (!note) { note = document.createElement('div'); note.className = 'send-note'; note.style.cssText = 'font-size:12px;margin-top:8px;'; card.appendChild(note); }
+  note.style.color = ok ? '#2e9e5b' : '#e5484d';
   note.textContent = msg;
 }
 async function handleSendText(doneAction, itemId, btnEl) {
   const item = (window.currentFocusItems || []).find(i => i.id === itemId && i.phone && i.draftMessage);
   const card = btnEl.closest('.focus-card');
   const label = btnEl.textContent;
-  if (!item) { showHomeNote(card, 'This card has no phone or message to file. Text them yourself, then tap Done.'); return; }
+  if (!item) { showHomeNote(card, 'This card has no phone or message. Text them yourself, then tap Done.'); return; }
   card.querySelectorAll('.focus-btn').forEach(b => b.disabled = true);
-  btnEl.textContent = 'Filing\u2026';
-  try {
-    const response = await fetch(COMPOSE_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Api-Key": API_KEY },
-      body: JSON.stringify({ id: itemId, action: doneAction, text: item.draftMessage })
-    });
+  const ta = card.querySelector('.draft-message-input');
+  const sendText = ((ta && ta.value) || item.draftMessage).trim();
+  if (!sendText) { card.querySelectorAll('.focus-btn').forEach(b => b.disabled = false); showHomeNote(card, 'The message is empty.'); return; }
+  if (ta) ta.readOnly = true;
+  btnEl.textContent = 'Sending\u2026';
+  const post = async (url, body) => {
+    const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Api-Key": API_KEY }, body: JSON.stringify(body) });
     if (!response.ok) throw new Error("Server returned " + response.status);
-    const r = await response.json();
+    return response.json();
+  };
+  let filed = false;
+  try {
+    const r = await post(COMPOSE_URL, { id: itemId, action: doneAction, text: item.draftMessage });
     if (!r || r.ok !== true) throw new Error(COMPOSE_ERRORS[r && r.error] || (r && r.error) || 'Unknown error');
-    btnEl.textContent = 'In Needs You \u2713';
-    card.style.opacity = '0.3';
-    card.style.pointerEvents = 'none';
-    setTimeout(loadDashboard, 900);
+    filed = true;
+    const d = await post(DECIDE_URL, { draftId: r.draft_id, action: 'edit', text: sendText });
+    let msg, ok = true;
+    if (!d || d.ok === false) {
+      if (r.already) { msg = 'Already filed. Check Needs You.'; }
+      else { ok = false; msg = 'Filed in Needs You but not sent: ' + ((d && d.error) || 'unknown error') + ' Open Needs You.'; }
+    } else if (d.send_state === 'sent') msg = 'Sent to the gateway. Delivery shows in Needs You.';
+    else if (d.send_state === 'queued') msg = 'Queued: sends at ' + (d.send_after ? new Date(d.send_after).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }) + ' ET' : 'the next send window') + '.';
+    else if (d.send_state === 'failed') { ok = false; msg = 'Not sent: ' + (d.send_error || 'gateway error') + '. Open Needs You to retry.'; }
+    else msg = 'Sending. Check Needs You for the result.';
+    btnEl.textContent = ok ? 'Done \u2713' : 'Not sent';
+    showHomeNote(card, msg, ok);
+    if (ok) { card.style.opacity = '0.6'; card.style.pointerEvents = 'none'; setTimeout(loadDashboard, 2500); }
   } catch (err) {
     card.querySelectorAll('.focus-btn').forEach(b => b.disabled = false);
+    if (ta) ta.readOnly = false;
     btnEl.textContent = label;
-    showHomeNote(card, "Not filed: " + err.message);
+    showHomeNote(card, (filed ? "Filed in Needs You but not sent: " : "Not sent: ") + err.message);
   }
 }
 
@@ -608,15 +624,15 @@ async function loadDashboard() {
               <button class="focus-btn snooze" onclick="handleProfileDecision('reject', '${item.focusItemId}', this)">Reject</button>
             </div>
             ` : item.draftMessage ? `
-              <div class="draft-message-label">Draft Text \u2014 tap below, then select all & copy</div>
-              <textarea class="draft-message-input" rows="3" readonly onclick="this.select()">${item.draftMessage}</textarea>
+              <div class="draft-message-label">${item.phone ? 'Draft text \u2014 edit if you want, then Send' : 'Draft Text \u2014 tap below, then select all & copy'}</div>
+              <textarea class="draft-message-input" rows="3" ${item.phone ? 'maxlength="1600"' : 'readonly onclick="this.select()"'}>${escH(item.draftMessage)}</textarea>
               <div class="focus-actions">
                 <button class="focus-btn done" onclick="selectDraft(this)">Select Text</button>
-                ${item.actionType === 'recovery_reachout' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('recovery_done', '${item.id}', this)">Review in Needs You</button><button class="focus-btn done" onclick="handleAction('recovery_done', '${item.id}', this)">Done</button>` : `<button class="focus-btn done" onclick="handleAction('recovery_done', '${item.id}', this)">Done</button>`) : ''}
-                ${item.actionType === 'session_confirmation' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('session_confirmation_done', '${item.id}', this)">Review in Needs You</button><button class="focus-btn done" onclick="handleAction('session_confirmation_done', '${item.id}', this)">Done</button>` : `<button class="focus-btn done" onclick="handleAction('session_confirmation_done', '${item.id}', this)">Mark done</button>`) : ''}
-                ${item.actionType === 'custom_text' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('custom_text_done', '${item.id}', this)">Review in Needs You</button><button class="focus-btn done" onclick="handleAction('custom_text_done', '${item.id}', this)">Done</button>` : '') : ''}
-                ${item.actionType === 'holiday_text' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('holiday_text_done', '${item.id}', this)">Review in Needs You</button><button class="focus-btn done" onclick="handleAction('holiday_text_done', '${item.id}', this)">Done</button>` : '') : ''}
-                ${item.actionType === 'day_after_checkin' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('day_after_checkin_done', '${item.id}', this)">Review in Needs You</button><button class="focus-btn done" onclick="handleAction('day_after_checkin_done', '${item.id}', this)">Done</button>` : `<button class="focus-btn done" onclick="handleAction('day_after_checkin_done', '${item.id}', this)">Mark done</button>`) : ''}
+                ${item.actionType === 'recovery_reachout' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('recovery_done', '${item.id}', this)">Send text</button><button class="focus-btn done" onclick="handleAction('recovery_done', '${item.id}', this)">Done</button>` : `<button class="focus-btn done" onclick="handleAction('recovery_done', '${item.id}', this)">Done</button>`) : ''}
+                ${item.actionType === 'session_confirmation' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('session_confirmation_done', '${item.id}', this)">Send text</button><button class="focus-btn done" onclick="handleAction('session_confirmation_done', '${item.id}', this)">Done</button>` : `<button class="focus-btn done" onclick="handleAction('session_confirmation_done', '${item.id}', this)">Mark done</button>`) : ''}
+                ${item.actionType === 'custom_text' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('custom_text_done', '${item.id}', this)">Send text</button><button class="focus-btn done" onclick="handleAction('custom_text_done', '${item.id}', this)">Done</button>` : '') : ''}
+                ${item.actionType === 'holiday_text' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('holiday_text_done', '${item.id}', this)">Send text</button><button class="focus-btn done" onclick="handleAction('holiday_text_done', '${item.id}', this)">Done</button>` : '') : ''}
+                ${item.actionType === 'day_after_checkin' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('day_after_checkin_done', '${item.id}', this)">Send text</button><button class="focus-btn done" onclick="handleAction('day_after_checkin_done', '${item.id}', this)">Done</button>` : `<button class="focus-btn done" onclick="handleAction('day_after_checkin_done', '${item.id}', this)">Mark done</button>`) : ''}
                 <button class="focus-btn snooze" onclick="handleAction('${snoozeActionFor(item.actionType)}', '${item.id}', this)">Snooze</button>
               </div>
             ` : `
