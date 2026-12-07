@@ -48,6 +48,29 @@ Re-sending the same `draft_id` with identical content returns it as a duplicate.
 
 Needs You shows one RVLTN card (client name looked up from `client_id`, or "Group text to N people" with the names): **Approve and send** (single) or **Approve** (group), **Edit** (his replacement text, new hash), **Hold** (optional note), **Redraft** (Hold with a `REDRAFT:` note). One push when a non-test draft is created: "RVLTN text draft needs approval."
 
+## 1b. `card_withdrawn` (pull back a pending text draft)
+
+Use it when a draft Hermes posted is no longer wanted (for example Cody already sent that text by hand). Post it to `/webhook/grok-ingest` like any other event.
+
+```json
+{ "type": "card_withdrawn", "card_kind": "rvltn_text_draft", "draft_id": "TXT-2026-12-05-02", "reason": "Cody sent this by hand", "source": "hermes" }
+```
+
+`rvltn_text_draft_withdrawn` is accepted as an alias with the same fields.
+
+| Field | Rule |
+|---|---|
+| `draft_id` | Required. Same character rules as `rvltn_text_draft_ready`, max 60. |
+| `reason` | Required, plain text, max 200. Goes through the same PII filter as other events (no phone numbers or emails). |
+| `source` | Required: `rvltn`, `chiron`, `apollo`, `endeavour`, `pheme`, `tyche` or `hermes`. |
+| `card_kind` | Optional. Only `rvltn_text_draft` is supported for now. Anything else is rejected. |
+| `dry_run` | `true` validates and changes nothing. |
+
+- **Only while pending.** It works only on a draft Cody has not decided and Talos has not touched (`pending`, no decision, no send state). Anything approved, held, edited, queued, sending or sent is rejected with a clear reason so nothing already decided is lost.
+- **Result.** The card leaves Needs You and History shows "Withdrawn by Hermes: <reason>". No push. Posting it again for a withdrawn draft is a duplicate (counted in `duplicates`), not an error.
+- **Post it alone** (one event, or a batch that contains only withdrawals). A batch that mixes withdrawals with other event types is rejected for the withdrawal items.
+- **Response shape** is the normal `{accepted, duplicates, skipped, rejected[], alerts[], request_id}`.
+
 ## 2. `rvltn_appointment_proposed`
 
 ```json
