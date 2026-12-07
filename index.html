@@ -448,6 +448,10 @@ async function handleSendText(doneAction, itemId, btnEl) {
   const label = btnEl.textContent;
   if (!item) { showHomeNote(card, 'This card has no phone or message. Text them yourself, then tap Done.'); return; }
   card.querySelectorAll('.focus-btn').forEach(b => b.disabled = true);
+  const ta = card.querySelector('.draft-message-input');
+  const sendText = ((ta && ta.value) || item.draftMessage).trim();
+  if (!sendText) { card.querySelectorAll('.focus-btn').forEach(b => b.disabled = false); showHomeNote(card, 'The message is empty.'); return; }
+  if (ta) ta.readOnly = true;
   btnEl.textContent = 'Sending\u2026';
   const post = async (url, body) => {
     const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Api-Key": API_KEY }, body: JSON.stringify(body) });
@@ -459,7 +463,7 @@ async function handleSendText(doneAction, itemId, btnEl) {
     const r = await post(COMPOSE_URL, { id: itemId, action: doneAction, text: item.draftMessage });
     if (!r || r.ok !== true) throw new Error(COMPOSE_ERRORS[r && r.error] || (r && r.error) || 'Unknown error');
     filed = true;
-    const d = await post(DECIDE_URL, { draftId: r.draft_id, action: 'approve' });
+    const d = await post(DECIDE_URL, { draftId: r.draft_id, action: 'edit', text: sendText });
     let msg, ok = true;
     if (!d || d.ok === false) {
       if (r.already) { msg = 'Already filed. Check Needs You.'; }
@@ -473,6 +477,7 @@ async function handleSendText(doneAction, itemId, btnEl) {
     if (ok) { card.style.opacity = '0.6'; card.style.pointerEvents = 'none'; setTimeout(loadDashboard, 2500); }
   } catch (err) {
     card.querySelectorAll('.focus-btn').forEach(b => b.disabled = false);
+    if (ta) ta.readOnly = false;
     btnEl.textContent = label;
     showHomeNote(card, (filed ? "Filed in Needs You but not sent: " : "Not sent: ") + err.message);
   }
@@ -619,8 +624,8 @@ async function loadDashboard() {
               <button class="focus-btn snooze" onclick="handleProfileDecision('reject', '${item.focusItemId}', this)">Reject</button>
             </div>
             ` : item.draftMessage ? `
-              <div class="draft-message-label">Draft Text \u2014 tap below, then select all & copy</div>
-              <textarea class="draft-message-input" rows="3" readonly onclick="this.select()">${item.draftMessage}</textarea>
+              <div class="draft-message-label">${item.phone ? 'Draft text \u2014 edit if you want, then Send' : 'Draft Text \u2014 tap below, then select all & copy'}</div>
+              <textarea class="draft-message-input" rows="3" ${item.phone ? 'maxlength="1600"' : 'readonly onclick="this.select()"'}>${escH(item.draftMessage)}</textarea>
               <div class="focus-actions">
                 <button class="focus-btn done" onclick="selectDraft(this)">Select Text</button>
                 ${item.actionType === 'recovery_reachout' ? (item.phone ? `<button class="focus-btn done" onclick="handleSendText('recovery_done', '${item.id}', this)">Send text</button><button class="focus-btn done" onclick="handleAction('recovery_done', '${item.id}', this)">Done</button>` : `<button class="focus-btn done" onclick="handleAction('recovery_done', '${item.id}', this)">Done</button>`) : ''}

@@ -90,4 +90,4 @@ Hermes can pull back a draft that is still pending with `card_withdrawn` (see `d
 
 ## Home one-tap send
 
-The Home "Send text" button files the draft (`rvltn-text-compose`) and immediately approves it (`rvltn-text-decide`, action `approve`), so one tap sends through the same checked path as Needs You. Home still never talks to the gateway. Outside 8 AM to 9 PM ET the text is queued and the card says when it will go; use "Send now" in Needs You to override. The old two-step "Review in Needs You" flow is gone.
+The Home draft box is editable. The "Send text" button files the draft (`rvltn-text-compose`) and immediately submits exactly the text in the box (`rvltn-text-decide`, action `edit`; the server treats an unchanged text as a plain approval), so one tap sends through the same checked path as Needs You. Home still never talks to the gateway. Outside 8 AM to 9 PM ET the text is queued and the card says when it will go; use "Send now" in Needs You to override. The old two-step "Review in Needs You" flow is gone.
