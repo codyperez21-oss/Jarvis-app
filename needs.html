@@ -298,7 +298,8 @@ function rvOk(r) { if (r && r.ok === false) throw new Error(r.error || 'not save
 function rvRecent(r) {
   const t = r.kind === 'text', d = r.decision, ak = r.ack_status;
   let label, cls = 'amber';
-  if (d === 'hold') { label = r.status === 'redraft' ? 'Redraft requested' : 'Held'; cls = ''; }
+  if (d === 'withdrawn') { label = 'Withdrawn' + (r.withdrawn_by === 'hermes' ? ' by Hermes' : '') + (r.withdraw_reason ? ': ' + r.withdraw_reason : ''); cls = ''; }
+  else if (d === 'hold') { label = r.status === 'redraft' ? 'Redraft requested' : 'Held'; cls = ''; }
   else if (t && r.recipient_mode === 'single' && r.send_state) {
     if (r.send_state === 'sent') {
       const ds = r.delivery_state;

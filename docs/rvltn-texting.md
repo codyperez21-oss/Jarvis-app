@@ -83,3 +83,7 @@ The old browser-supplied `sendText` branch in `dashboard-action` is no longer ca
 - Delivery receipts for automations that do not use drafts (reminders).
 - A push when a draft fails before reaching the gateway (no phone on file, hash mismatch). The card shows it in Needs You. Push for those arrives with the `bot_alert` work.
 - Removing the unused `sendText` branch in `dashboard-action` (n8n, not in this repo).
+
+## Withdrawing a pending draft
+
+Hermes can pull back a draft that is still pending with `card_withdrawn` (see `docs/grok-rvltn-text-approvals.md` section 1b). Internally the draft gets `status = skipped` plus `withdrawn_at`, `withdraw_reason` and `withdrawn_by`, which keeps the status inside the existing vocabulary. Withdrawn drafts never appear in Needs You or on the decisions feed, and History shows them as "Withdrawn".
