@@ -66,6 +66,8 @@ Every day at 10:15 AM Miami time a job (`talos_dayafter_generate`) looks at reco
 
 ## Home text cards (T3)
 
+> Superseded in part by [Home one-tap send](#home-one-tap-send): Home now sends on one tap, and the button reads **Send text**. The filing rules below still apply.
+
 Home no longer sends any client text. The button on the five Home text cards (day-after check-in, recovery reach-out, session confirmation, holiday, custom) now reads **Review in Needs You**. It calls `rvltn-text-compose` with only the card id, the action and the displayed text. The server (`talos_rvltn_text_compose`) finds the client from the card itself (session or client id), reads the phone from the clients table, and files a normal single-recipient draft:
 
 - id `home-<card id>`, so a double tap cannot file it twice; `thread_ref = talos-home`; `purpose` = the card type.
@@ -90,4 +92,4 @@ Hermes can pull back a draft that is still pending with `card_withdrawn` (see `d
 
 ## Home one-tap send
 
-The Home draft box is editable. The "Send text" button files the draft (`rvltn-text-compose`) and immediately submits exactly the text in the box (`rvltn-text-decide`, action `edit`; the server treats an unchanged text as a plain approval), so one tap sends through the same checked path as Needs You. Home still never talks to the gateway. Outside 8 AM to 9 PM ET the text is queued and the card says when it will go; use "Send now" in Needs You to override. The old two-step "Review in Needs You" flow is gone.
+The Home draft box is editable. The "Send text" button files the draft (`rvltn-text-compose`) and immediately submits exactly the text in the box (`rvltn-text-decide`, action `edit`; the server treats an unchanged text as a plain approval), so one tap sends through the same checked path as Needs You. Home still never talks to the gateway. Outside 8 AM to 9 PM ET the text is queued and the card says when it will go; use "Send now" in Needs You to override. The old two-step "Review in Needs You" flow is gone. If the send is refused or cannot be confirmed after filing, the card says so, does not fade as sent, and points to Needs You.

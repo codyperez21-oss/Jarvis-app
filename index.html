@@ -466,20 +466,28 @@ async function handleSendText(doneAction, itemId, btnEl) {
     const d = await post(DECIDE_URL, { draftId: r.draft_id, action: 'edit', text: sendText });
     let msg, ok = true;
     if (!d || d.ok === false) {
-      if (r.already) { msg = 'Already filed. Check Needs You.'; }
-      else { ok = false; msg = 'Filed in Needs You but not sent: ' + ((d && d.error) || 'unknown error') + ' Open Needs You.'; }
+      ok = false;
+      msg = r.already
+        ? 'Not sent from this tap: it was already filed. Open Needs You to see whether it went.'
+        : 'Filed in Needs You but not sent: ' + ((d && d.error) || 'unknown error') + '. Open Needs You.';
     } else if (d.send_state === 'sent') msg = 'Sent to the gateway. Delivery shows in Needs You.';
-    else if (d.send_state === 'queued') msg = 'Queued: sends at ' + (d.send_after ? new Date(d.send_after).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }) + ' ET' : 'the next send window') + '.';
+    else if (d.send_state === 'queued') msg = 'Queued: sends at ' + (d.send_after ? new Date(d.send_after).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' }) + ' ET' : 'the next send window') + '.';
     else if (d.send_state === 'failed') { ok = false; msg = 'Not sent: ' + (d.send_error || 'gateway error') + '. Open Needs You to retry.'; }
     else msg = 'Sending. Check Needs You for the result.';
     btnEl.textContent = ok ? 'Done \u2713' : 'Not sent';
     showHomeNote(card, msg, ok);
     if (ok) { card.style.opacity = '0.6'; card.style.pointerEvents = 'none'; setTimeout(loadDashboard, 2500); }
   } catch (err) {
+    if (filed) {
+      // The draft exists now, so a second tap here cannot safely resend it. Buttons stay off; finish in Needs You.
+      btnEl.textContent = 'Check Needs You';
+      showHomeNote(card, 'Filed in Needs You, send not confirmed: ' + err.message + '. Check it there before texting again.');
+      return;
+    }
     card.querySelectorAll('.focus-btn').forEach(b => b.disabled = false);
     if (ta) ta.readOnly = false;
     btnEl.textContent = label;
-    showHomeNote(card, (filed ? "Filed in Needs You but not sent: " : "Not sent: ") + err.message);
+    showHomeNote(card, "Not sent: " + err.message);
   }
 }
 
