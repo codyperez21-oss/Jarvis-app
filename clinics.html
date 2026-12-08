@@ -59,6 +59,23 @@
   .info-key { font-family:'DM Mono',monospace; font-size:11px; letter-spacing:0.15em; color:var(--gray); text-transform:uppercase; }
   .info-full { grid-column:1 / -1; }
 
+  .comm-box { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:14px; }
+  .comm-top { display:flex; justify-content:space-between; align-items:center; gap:10px; cursor:pointer; }
+  .comm-title { font-family:'DM Mono',monospace; font-size:11px; letter-spacing:0.15em; color:var(--grape); text-transform:uppercase; }
+  .comm-sum { font-family:'DM Mono',monospace; font-size:12px; color:var(--white); text-align:right; }
+  .comm-sum small { color:var(--gray); font-size:10px; display:block; }
+  .comm-body { display:none; margin-top:12px; border-top:1px solid var(--border); padding-top:10px; }
+  .comm-box.open .comm-body { display:block; }
+  .comm-row { display:flex; justify-content:space-between; font-family:'DM Mono',monospace; font-size:11px; color:var(--gray); padding:5px 0; }
+  .comm-row b { color:var(--white); font-weight:400; }
+  .comm-actions { display:flex; gap:10px; align-items:center; margin-top:10px; font-family:'DM Mono',monospace; font-size:11px; }
+  .comm-import { border:1px solid var(--border); border-radius:6px; padding:8px 12px; color:var(--gray); cursor:pointer; text-transform:uppercase; letter-spacing:0.1em; }
+  .comm-msg { color:var(--gray); margin-top:8px; font-family:'DM Mono',monospace; font-size:11px; }
+  .comm-clinic { margin:18px 0 6px; padding-top:16px; border-top:1px solid var(--border); }
+  .comm-clinic .touchpoints-label { margin:0 0 8px; padding:0; border:0; }
+  .comm-order { display:grid; grid-template-columns:70px 1fr auto auto; gap:8px; font-family:'DM Mono',monospace; font-size:11px; padding:5px 0; color:var(--gray); }
+  .comm-order .st { color:var(--gold); }
+  .comm-order .st.paid { color:#4caf7a; }
   .touchpoints-label { font-family:'DM Mono',monospace; font-size:11px; letter-spacing:0.2em; color:var(--grape); text-transform:uppercase; margin:18px 0 10px; padding-top:16px; border-top:1px solid var(--border); }
   .touchpoint-row { background:var(--card-raised); border:1px solid var(--border); border-left:2px solid var(--grape-dim); border-radius:4px; padding:11px 14px; margin-bottom:8px; }
   .touchpoint-date { font-family:'DM Mono',monospace; font-size:11px; color:var(--grape); }
@@ -261,6 +278,7 @@
 </header>
 
 <main>
+  <div id="commBox"></div>
   <div id="clinicList"></div>
   <div class="pl-divider"></div>
   <div class="pl-head">
@@ -399,6 +417,7 @@ function renderClinic(c, idx) {
           ${c.address ? `<div class="info-item info-full"><div class="info-val">${c.address}</div><div class="info-key">Address</div></div>` : ''}
           ${c.scope_of_practice ? `<div class="info-item info-full"><div class="info-val">${c.scope_of_practice}</div><div class="info-key">Scope of Practice</div></div>` : ''}
         </div>
+        ${commClinicHtml(c)}
         <div class="touchpoints-label">Reach-Out History — ${c.touchpoints.length} logged</div>
         ${c.touchpoints.length ? renderTouchpointHistory(c.touchpoints, idx) : '<div class="no-touchpoints">No reach-outs logged yet</div>'}
         <div class="edit-btn" onclick="openEditModal(${idx})">Edit Clinic</div>
@@ -511,6 +530,100 @@ async function saveClinicEdit() {
   }
 }
 
+
+// ---- Commissions (Path Peptides) ----
+const COMM_URL = "https://affable-chachalaca.pikapod.net/webhook/commissions-data";
+const COMM_IMPORT_URL = "https://affable-chachalaca.pikapod.net/webhook/commissions-import";
+let commData = null;
+const money = n => '$' + (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const commDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''; };
+const monthLabel = ym => { const [y, m] = String(ym).split('-'); return new Date(Date.UTC(+y, +m - 1, 1)).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }); };
+async function loadCommissions() {
+  try {
+    const r = await fetch(COMM_URL, { headers: { "X-Api-Key": API_KEY } });
+    if (!r.ok) throw new Error('status ' + r.status);
+    commData = await r.json();
+  } catch (e) { commData = null; }
+  renderCommBox();
+}
+function renderCommBox() {
+  const el = document.getElementById('commBox');
+  if (!el) return;
+  const open = el.firstElementChild && el.firstElementChild.classList.contains('open');
+  if (!commData) { el.innerHTML = ''; return; }
+  const y = commData.ytd || {};
+  const months = (commData.months || []).map(m => `<div class="comm-row"><span>${plEsc(monthLabel(m.month))} \u00b7 ${m.orders} order${m.orders === 1 ? '' : 's'}</span><b>${money(m.earned)}</b></div>`).join('');
+  el.innerHTML = `<div class="comm-box${open ? ' open' : ''}">
+    <div class="comm-top" onclick="this.parentElement.classList.toggle('open')">
+      <div class="comm-title">Path commissions \u00b7 YTD</div>
+      <div class="comm-sum">${money(y.earned)} earned<small>${money(y.pending)} pending \u00b7 ${money(y.paid)} paid</small></div>
+    </div>
+    <div class="comm-body">
+      ${months || '<div class="comm-row"><span>No orders yet</span></div>'}
+      ${commData.unmatched_orders ? `<div class="comm-msg">${commData.unmatched_orders} order(s) not matched to a clinic</div>` : ''}
+      <div class="comm-actions">
+        <label class="comm-import">Import CSV<input type="file" accept=".csv,text/csv" style="display:none" onchange="importCommissionsCsv(this)"></label>
+        <span style="color:var(--gray)">${commData.as_of ? 'Latest order ' + plEsc(commData.as_of) : ''}</span>
+      </div>
+      <div class="comm-msg" id="commMsg"></div>
+    </div>
+  </div>`;
+}
+function commClinicHtml(c) {
+  const d = commData && commData.clinics && commData.clinics[c.id];
+  if (!d) return '';
+  const rows = (d.orders || []).map(o => `<div class="comm-order"><span>${plEsc(commDate(o.date))}</span><span>#${plEsc(o.order_number)} \u00b7 ${money(o.total)}</span><span>${o.earned == null ? '\u2014' : money(o.earned)}</span><span class="st${/^paid$/i.test(o.status || '') ? ' paid' : ''}">${plEsc(o.status || '')}</span></div>`).join('');
+  return `<div class="comm-clinic"><div class="touchpoints-label">Commissions \u2014 ${d.order_count} order${d.order_count === 1 ? '' : 's'} \u00b7 ${money(d.pending)} pending</div>${rows}</div>`;
+}
+function parseCsv(text) {
+  const rows = []; let row = [], f = '', q = false;
+  text = text.replace(/^\uFEFF/, '');
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ',') { row.push(f); f = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(f); f = ''; if (row.some(x => x.trim() !== '')) rows.push(row); row = []; }
+    else f += ch;
+  }
+  if (f !== '' || row.length) { row.push(f); if (row.some(x => x.trim() !== '')) rows.push(row); }
+  return rows;
+}
+async function importCommissionsCsv(input) {
+  const msg = document.getElementById('commMsg');
+  const file = input.files && input.files[0];
+  if (!file) return;
+  msg.style.color = 'var(--gray)'; msg.textContent = 'Reading file\u2026';
+  try {
+    const rows = parseCsv(await file.text());
+    const head = rows.shift().map(h => h.trim().toLowerCase());
+    const col = n => head.indexOf(n);
+    const need = ['order number', 'customer', 'order date', 'commission status', 'order total', 'earned'];
+    const missing = need.filter(n => col(n) < 0);
+    if (missing.length) throw new Error('Not a Path commissions export. Missing: ' + missing.join(', '));
+    const get = (r, n) => (col(n) < 0 ? '' : (r[col(n)] || '').trim());
+    const payload = rows.map(r => ({
+      order_number: get(r, 'order number'), customer: get(r, 'customer'), order_date: get(r, 'order date'), order_status: get(r, 'order status'),
+      commission_status: get(r, 'commission status'), order_total: get(r, 'order total'), amount_collected: get(r, 'amount collected'),
+      rate_pct: get(r, 'commission rate (%)'), earned: get(r, 'earned'), paid: get(r, 'paid'), pending: get(r, 'pending'), tracking_number: get(r, 'tracking number')
+    })).filter(o => o.order_number);
+    if (!payload.length) throw new Error('No orders found in that file');
+    if (payload.length > 1000) throw new Error('Too many rows (max 1000)');
+    msg.textContent = 'Importing ' + payload.length + ' orders\u2026';
+    const r = await fetch(COMM_IMPORT_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': API_KEY }, body: JSON.stringify({ rows: payload }) });
+    if (!r.ok) throw new Error('Server returned ' + r.status);
+    const res = await r.json();
+    if (!res || res.ok !== true) throw new Error((res && res.error) || 'Import failed');
+    const un = (res.unmatched || []).length ? ' Not matched to a clinic: ' + res.unmatched.map(plEsc).join(', ') + '.' : '';
+    const rej = (res.rejected || []).length ? ' ' + res.rejected.length + ' row(s) rejected.' : '';
+    await loadClinics();
+    const m2 = document.getElementById('commMsg');
+    if (m2) { m2.style.color = '#4caf7a'; m2.innerHTML = 'Imported: ' + res.inserted + ' new, ' + res.updated + ' updated.' + un + rej; }
+    const box = document.querySelector('#commBox .comm-box'); if (box) box.classList.add('open');
+  } catch (e) { msg.style.color = '#d94040'; msg.textContent = e.message; }
+  input.value = '';
+}
+
 async function loadClinics() {
   const listEl = document.getElementById('clinicList');
   try {
@@ -529,6 +642,7 @@ async function loadClinics() {
 
     data.clinics.sort((a, b) => (b.status === 'active') - (a.status === 'active'));
     clinicsData = data.clinics;
+    await loadCommissions();
     listEl.innerHTML = data.clinics.map(renderClinic).join("");
   } catch (err) {
     document.getElementById('clinicCount').textContent = "";
