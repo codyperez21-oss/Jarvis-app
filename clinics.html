@@ -417,7 +417,7 @@ function renderClinic(c, idx) {
           ${c.address ? `<div class="info-item info-full"><div class="info-val">${c.address}</div><div class="info-key">Address</div></div>` : ''}
           ${c.scope_of_practice ? `<div class="info-item info-full"><div class="info-val">${c.scope_of_practice}</div><div class="info-key">Scope of Practice</div></div>` : ''}
         </div>
-        ${commClinicHtml(c)}
+        <div id="clinic-comm-${idx}">${commClinicHtml(c)}</div>
         <div class="touchpoints-label">Reach-Out History — ${c.touchpoints.length} logged</div>
         ${c.touchpoints.length ? renderTouchpointHistory(c.touchpoints, idx) : '<div class="no-touchpoints">No reach-outs logged yet</div>'}
         <div class="edit-btn" onclick="openEditModal(${idx})">Edit Clinic</div>
@@ -552,7 +552,7 @@ function renderCommBox() {
   const open = el.firstElementChild && el.firstElementChild.classList.contains('open');
   if (!commData) { el.innerHTML = ''; return; }
   const y = commData.ytd || {};
-  const months = (commData.months || []).map(m => `<div class="comm-row"><span>${plEsc(monthLabel(m.month))} \u00b7 ${m.orders} order${m.orders === 1 ? '' : 's'}</span><b>${money(m.earned)}</b></div>`).join('');
+  const months = (commData.months || []).map(m => `<div class="comm-row"><span>${plEsc(monthLabel(m.month))} \u00b7 ${Number(m.orders) || 0} order${Number(m.orders) === 1 ? '' : 's'}</span><b>${money(m.earned)}</b></div>`).join('');
   el.innerHTML = `<div class="comm-box${open ? ' open' : ''}">
     <div class="comm-top" onclick="this.parentElement.classList.toggle('open')">
       <div class="comm-title">Path commissions \u00b7 YTD</div>
@@ -560,7 +560,7 @@ function renderCommBox() {
     </div>
     <div class="comm-body">
       ${months || '<div class="comm-row"><span>No orders yet</span></div>'}
-      ${commData.unmatched_orders ? `<div class="comm-msg">${commData.unmatched_orders} order(s) not matched to a clinic</div>` : ''}
+      ${commData.unmatched_orders ? `<div class="comm-msg">${Number(commData.unmatched_orders) || 0} order(s) not matched to a clinic</div>` : ''}
       <div class="comm-actions">
         <label class="comm-import">Import CSV<input type="file" accept=".csv,text/csv" style="display:none" onchange="importCommissionsCsv(this)"></label>
         <span style="color:var(--gray)">${commData.as_of ? 'Latest order ' + plEsc(commData.as_of) : ''}</span>
@@ -573,7 +573,7 @@ function commClinicHtml(c) {
   const d = commData && commData.clinics && commData.clinics[c.id];
   if (!d) return '';
   const rows = (d.orders || []).map(o => `<div class="comm-order"><span>${plEsc(commDate(o.date))}</span><span>#${plEsc(o.order_number)} \u00b7 ${money(o.total)}</span><span>${o.earned == null ? '\u2014' : money(o.earned)}</span><span class="st${/^paid$/i.test(o.status || '') ? ' paid' : ''}">${plEsc(o.status || '')}</span></div>`).join('');
-  return `<div class="comm-clinic"><div class="touchpoints-label">Commissions \u2014 ${d.order_count} order${d.order_count === 1 ? '' : 's'} \u00b7 ${money(d.pending)} pending</div>${rows}</div>`;
+  return `<div class="comm-clinic"><div class="touchpoints-label">Commissions \u2014 ${Number(d.order_count) || 0} order${Number(d.order_count) === 1 ? '' : 's'} \u00b7 ${money(d.pending)} pending</div>${rows}</div>`;
 }
 function parseCsv(text) {
   const rows = []; let row = [], f = '', q = false;
@@ -596,6 +596,7 @@ async function importCommissionsCsv(input) {
   msg.style.color = 'var(--gray)'; msg.textContent = 'Reading file\u2026';
   try {
     const rows = parseCsv(await file.text());
+    if (!rows.length) throw new Error('File is empty');
     const head = rows.shift().map(h => h.trim().toLowerCase());
     const col = n => head.indexOf(n);
     const need = ['order number', 'customer', 'order date', 'commission status', 'order total', 'earned'];
@@ -618,7 +619,7 @@ async function importCommissionsCsv(input) {
     const rej = (res.rejected || []).length ? ' ' + res.rejected.length + ' row(s) rejected.' : '';
     await loadClinics();
     const m2 = document.getElementById('commMsg');
-    if (m2) { m2.style.color = '#4caf7a'; m2.innerHTML = 'Imported: ' + res.inserted + ' new, ' + res.updated + ' updated.' + un + rej; }
+    if (m2) { m2.style.color = '#4caf7a'; m2.innerHTML = 'Imported: ' + (Number(res.inserted) || 0) + ' new, ' + (Number(res.updated) || 0) + ' updated.' + un + rej; }
     const box = document.querySelector('#commBox .comm-box'); if (box) box.classList.add('open');
   } catch (e) { msg.style.color = '#d94040'; msg.textContent = e.message; }
   input.value = '';
@@ -642,8 +643,14 @@ async function loadClinics() {
 
     data.clinics.sort((a, b) => (b.status === 'active') - (a.status === 'active'));
     clinicsData = data.clinics;
-    await loadCommissions();
     listEl.innerHTML = data.clinics.map(renderClinic).join("");
+    // Fill commissions in afterwards so a slow webhook never holds up the list,
+    // and without re-rendering cards the user may already have opened.
+    await loadCommissions();
+    data.clinics.forEach((c, idx) => {
+      const slot = document.getElementById(`clinic-comm-${idx}`);
+      if (slot) slot.innerHTML = commClinicHtml(c);
+    });
   } catch (err) {
     document.getElementById('clinicCount').textContent = "";
     listEl.innerHTML = `<div class="error-note">Couldn't load clinics: ${err.message}</div>`;
