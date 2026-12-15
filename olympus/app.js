@@ -367,14 +367,23 @@
     api('pipeline-batch-decide', { method: 'POST', body: { batchId: id, action: op, draftEventIds: ids } }).then(function (d) { if (d && d.ok === false) throw new Error(d.error || 'not saved'); toast((op === 'approve' ? 'Approved ' : 'Skipped ') + ids.length + ' emails.', 'ok'); return viewDecrees(tokenSeq); }).catch(function (e) { drawDecrees(); var c2 = $('[data-card="' + id + '"]'); if (c2) noteIn(c2, e.message, 'bad'); });
   }
   function renderItem(i) {
-    var id = esc(i.id), opts = (i.options || []).filter(function (o) { return o && o.id != null; }), s = st('i:' + i.id);
-    return '<article class="card" data-card="i-' + id + '"><div class="q-meta"><span class="pill gold">' + esc(i.source || 'bot') + '</span>' + bizPill(i.business) + (i.due_at ? '<span class="pill warn">Due ' + esc(fmtDay(i.due_at)) + '</span>' : '') + '</div><h3 class="q-title" style="font:600 16px var(--f-ui);letter-spacing:0">' + esc(i.text) + '</h3>' +
-      (s.comment !== undefined ? '<textarea class="field" style="margin-top:12px" rows="3" maxlength="1000" placeholder="What should change?" data-icom="' + id + '">' + esc(s.comment) + '</textarea>' : '') +
-      '<div class="acts"><button class="btn gold" type="button" data-item="approve" data-id="' + id + '">Approve</button>' + opts.map(function (o) { return '<button class="btn" type="button" data-item="option:' + esc(o.id) + '" data-id="' + id + '">' + esc(o.label || o.id) + '</button>'; }).join('') + '<button class="btn" type="button" data-item="changes" data-id="' + id + '">Request changes</button><button class="btn quiet" type="button" data-item="dismiss" data-id="' + id + '">Skip</button></div></article>';
+    var id = esc(i.id), opts = (i.options || []).filter(function (o) { return o && o.id != null; }), s = st('i:' + i.id), kind = i.kind, ask = s.comment !== undefined, acts;
+    function B(dec, label, cls) { return '<button class="btn ' + (cls || '') + '" type="button" data-item="' + esc(dec) + '" data-id="' + id + '">' + esc(label) + '</button>'; }
+    if (kind === 'approve') acts = B('approve', 'Approve', 'gold') + B('changes', 'Request changes') + B('dismiss', 'Skip', 'quiet');
+    else if (kind === 'decide') acts = opts.map(function (o, n) { return B('option:' + o.id, o.label || o.id, n === 0 ? 'gold' : ''); }).join('') + B('other', 'Other…') + B('dismiss', 'Skip', 'quiet');
+    else acts = B('dismiss', 'Got it', 'gold');
+    return '<article class="card' + (kind === 'fyi' ? ' flat' : '') + '" data-card="i-' + id + '"><div class="q-meta"><span class="pill gold">' + esc(i.source || 'bot') + '</span>' + bizPill(i.business) + '<span class="pill">' + (kind === 'fyi' ? 'FYI' : kind === 'decide' ? 'Your call' : 'Approval') + '</span>' + (i.due_at ? '<span class="pill warn">Due ' + esc(fmtDay(i.due_at)) + '</span>' : '') + '</div><h3 class="q-title" style="font:600 16px var(--f-ui);letter-spacing:0">' + esc(i.text) + '</h3>' +
+      (ask ? '<textarea class="field" style="margin-top:12px" rows="3" maxlength="1000" placeholder="' + (s.kind === 'other' ? 'Your answer' : 'What should change?') + '" data-icom="' + id + '">' + esc(s.comment) + '</textarea>' : '') +
+      '<div class="acts">' + (ask ? B(s.kind || 'changes', 'Send', 'gold') + '<button class="btn quiet" type="button" data-item="cancel" data-id="' + id + '">Cancel</button>' : acts) + '</div></article>';
   }
   function itemAct(btn) {
     var dec = btn.getAttribute('data-item'), id = btn.getAttribute('data-id'), i = (DEC.items || []).filter(function (x) { return String(x.id) === id; })[0], card = btn.closest('[data-card]'); if (!i) return; var s = st('i:' + i.id), comment = null;
-    if (dec === 'changes') { var ta = $('[data-icom]', card); if (!ta) { s.comment = ''; drawDecrees(); var t2 = $('[data-icom="' + id + '"]'); if (t2) t2.focus(); return; } comment = ta.value.trim(); if (!comment) return noteIn(card, 'Say what should change.', 'warn'); }
+    if (dec === 'cancel') { delete RV['i:' + i.id]; return drawDecrees(); }
+    if (dec === 'changes' || dec === 'other') {
+      var ta = $('[data-icom]', card);
+      if (!ta) { s.comment = ''; s.kind = dec; drawDecrees(); var t2 = $('[data-icom="' + id + '"]'); if (t2) t2.focus(); return; }
+      comment = ta.value.trim(); if (!comment) return noteIn(card, dec === 'other' ? 'Type your answer.' : 'Say what should change.', 'warn');
+    }
     $$('.btn', card).forEach(function (x) { x.disabled = true; }); btn.textContent = 'Working…';
     api('weekly-decide', { method: 'POST', body: { source: i.source, weekOf: i.week_of, itemId: i.id, decision: dec, comment: comment } }).then(function (d) { if (d && d.ok === false) throw new Error(d.error || 'not saved'); delete RV['i:' + i.id]; toast('Recorded.', 'ok'); return viewDecrees(tokenSeq); }).catch(function (e) { drawDecrees(); var c2 = $('[data-card="i-' + id + '"]'); if (c2) noteIn(c2, e.message, 'bad'); });
   }
